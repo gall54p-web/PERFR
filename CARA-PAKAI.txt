@@ -1,60 +1,66 @@
-# PerfMan v0.1.1 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.2.0 — Paket Siap Coba (Windows 10/11 64-bit)
 
 Satu file `perfman.exe` (~1 MB) untuk mengatasi lag saat membuka banyak
-aplikasi sekaligus + Excel berat di Windows 10 Pro. Native Rust, tanpa
-instalasi, tanpa driver, tanpa registry — hanya API resmi Win32
-(SetPriorityClass, SetProcessAffinityMask, EmptyWorkingSet).
-Aman dibalik kapan pun.
+aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
+sehari-hari. Native Rust, tanpa instalasi, tanpa driver, tanpa registry —
+hanya API resmi Win32 (SetPriorityClass, SetProcessAffinityMask,
+EmptyWorkingSet). Aman dibalik kapan pun.
 
-BARU di v0.1.1:
-- Dijalankan lewat double-click? Jendela otomatis ditahan
-  ("Tekan Enter untuk menutup..."), termasuk saat ada error —
-  pesan error tidak lagi lenyap sebelum sempat terbaca.
-- Ada MULAI-SEKARANG.bat: menu interaktif tanpa perlu buka Command Prompt.
-- Ada TROUBLESHOOTING.txt: panduan kalau exe "tidak mau jalan".
+ARSITEKTUR BARU di v0.2.0 — dua peran dalam satu exe:
+- perfman.exe = MONITOR. Double-click membuka tampilan live CPU/RAM +
+  status daemon + aksinya. Murni memantau, tidak mengubah apa pun.
+- Daemon = PENGOPTIMAL LATAR BELAKANG. Jalan tersembunyi (tanpa jendela),
+  hak penuh Administrator, otomatis tiap login. Dipasang SEKALI lewat
+  scripts\install-task.bat. Tidak ada lagi yang perlu di-klik tiap hari.
+
+Perubahan v0.1.1 -> v0.2.0:
+- Double-click perfman.exe kini membuka MONITOR LIVE (bukan status
+  sekali jalan), lengkap dengan status daemon + riwayat aksinya.
+- Optimasi otomatis pindah ke latar belakang (daemon tersembunyi),
+  dipasang sekali, akses penuh, auto-restart, tanpa batas 72 jam.
+- Perintah lama (status/optimize/watch/trim/boost/calm/dashboard) tetap ada.
 
 ---
 
-## CARA 1 — Paling mudah: klik ganda MULAI-SEKARANG.bat
+## LANGKAH 1 — Pasang optimasi latar belakang (SEKALI, 1 menit)
 
-1. Ekstrak ZIP ini, misal ke `C:\Tools\PerfMan\`
-2. Klik ganda `MULAI-SEKARANG.bat`
-3. Pilih menu: [1] Status, [2] Optimasi, [3] Pemantau, [4] Dashboard
+1. Ekstrak ZIP ini ke folder tetap, misal `C:\Tools\PerfMan\`.
+2. Klik kanan `scripts\install-task.bat` -> **Run as administrator**.
+3. Selesai. Sejak saat ini daemon bekerja otomatis setiap kali PC
+   dinyalakan/login: guard RAM, naikkan prioritas aplikasi yang Anda
+   pakai, turunkan yang rakus di belakang — tanpa jendela apa pun.
 
-Klik kanan file .bat → *Run as administrator* bila ingin proses sistem
-(mis. SearchIndexer) ikut diatur.
+Kenapa harus "Run as administrator"? Supaya daemon punya akses penuh
+(RunLevel Highest): bisa mengatur juga proses sistem (mis. SearchIndexer).
+Tanpa admin daemon tetap jalan, tapi sebagian proses dilewati.
 
-## CARA 2 — Coba 30 detik lewat Command Prompt
+## LANGKAH 2 — Kapan pun mau memantau: klik ganda perfman.exe
 
-1. Buka **Command Prompt** / **PowerShell** di folder itu:
-   - tahan `Shift` + klik-kanan area kosong folder → *Open PowerShell window here*
-2. Jalankan berurutan:
+Monitor live terbuka. Yang terlihat:
+
+- SISTEM  : CPU%, RAM% terpakai, aplikasi yang sedang aktif.
+- DAEMON  : STATUS JALAN/BELUM TERPASANG, pid, uptime, jumlah siklus,
+            status GUARD RAM, total RAM yang sudah dibebaskan.
+- AKSI    : daftar aksi terakhir daemon (mis. "[GUARD] RAM bebas 12% -
+            trim chrome.exe ... membebaskan 1,2 GB").
+
+Tombol: `Q` (atau Esc) = keluar. Refresh tiap 1 detik. Monitor tidak
+mengubah apa pun — aman dibuka/ditutup kapan saja.
+
+Alternatif tanpa Command Prompt: klik ganda `MULAI-SEKARANG.bat`
+(menu lengkap, termasuk pasang/lepas daemon).
+
+## Cara memakai tanpa daemon (manual, bila tidak ingin auto-start)
 
 ```
-perfman.exe status
-perfman.exe optimize
+perfman.exe optimize      -> satu siklus penuh: aturan + boost aplikasi
+                             depan + affinity background + Guard RAM
+perfman.exe watch          -> optimasi berulang DI JENDELA INI (Ctrl+C berhenti)
+perfman.exe status         -> ringkasan sekali jalan CPU/RAM/proses
 ```
-
-- `status`  → lihat kondisi CPU, RAM, dan 15 proses paling rakus memori.
-- `optimize` → satu siklus penuh: aturan per aplikasi + boost aplikasi
-  depan + affinity background + Guard RAM. Jalan sekali lalu keluar.
 
 Kalau Excel sedang terbuka saat `optimize`, otomatis naik ke *High*,
-browser background turun ke *Below Normal* — rasakan bedanya.
-
-## CARA 3 — Mode harian (biarkan menjaga terus)
-
-```
-perfman.exe watch
-```
-
-Biarkan jendela ini terbuka (bisa diminimize). Setiap 5 detik ia:
-- menaikkan prioritas aplikasi yang sedang Anda pakai,
-- menurunkan background yang rakus (OneDrive, indexer, browser),
-- memicu **Guard RAM**: saat RAM bebas < 15%, 6 proses teratas di-trim
-  working set-nya (dilepas ke standby list — proses TIDAK dibunuh).
-
-Hentikan dengan `Ctrl+C`.
+background browser turun ke *Below Normal* — rasakan bedanya.
 
 ## Dashboard interaktif (bonus)
 
@@ -62,41 +68,46 @@ Hentikan dengan `Ctrl+C`.
 perfman.exe dashboard
 ```
 
-Tampilan ala Task Manager di terminal: gauge CPU/RAM, tabel proses live.
-Tombol: `T`=trim RAM sekarang, `B`=boost, `C`=calm, `G`=guard sekali,
-`1/2/3`=ubah urutan tabel, `H`=bantuan, `Q`=keluar.
+Tampilan ala Task Manager di terminal: gauge CPU/RAM, tabel proses live,
+plus tombol aksi. `T`=trim RAM sekarang, `B`=boost, `C`=calm, `G`=guard
+sekali, `1/2/3`=ubah urutan tabel, `H`=bantuan, `Q`=keluar.
+(Catatan: dashboard ini juga menjalankan optimasi; monitor tidak.)
 
 ## Perintah lain yang berguna
 
 ```
-perfman.exe boost excel      -> naikkan semua proses excel* ke High
-perfman.exe calm chrome      -> turunkan chrome ke Below Normal + trim RAM-nya
-perfman.exe trim -n 10       -> bebaskan RAM dari 10 proses teratas SEKARANG
-perfman.exe rules            -> lihat config & aturan aktif
-perfman.exe init             -> tulis config default ke %APPDATA%\perfman-rs\perfman.toml
+perfman.exe monitor         -> monitor live (sama seperti double-click)
+perfman.exe daemon          -> jalankan pengoptimal latar belakang manual
+                              (anti-dobel; biasanya tidak perlu karena
+                               sudah otomatis lewat install-task.bat)
+perfman.exe boost excel     -> naikkan semua proses excel* ke High
+perfman.exe calm chrome     -> turunkan chrome ke Below Normal + trim RAM-nya
+perfman.exe trim -n 10      -> bebaskan RAM dari 10 proses teratas SEKARANG
+perfman.exe rules           -> lihat config & aturan aktif
+perfman.exe init            -> tulis config default ke %APPDATA%\perfman-rs\perfman.toml
 ```
 
-## Auto-start tiap login (opsional)
+## Mengatur / mencopot daemon
 
-```
-scripts\install-task.bat
-```
-
-Mendaftarkan tugas **"PerfMan Watch"** di Task Scheduler: otomatis jalan
-`perfman watch` saat login, anti dobel, tanpa batas waktu 72 jam.
-Copot dengan `scripts\uninstall-task.bat`.
+- Ubah perilaku (interval, ambang Guard RAM, aturan aplikasi): edit
+  `perfman.toml`, lalu Task Scheduler -> "PerfMan Daemon" -> End -> Run.
+- Copot optimasi otomatis: klik ganda `scripts\uninstall-task.bat`
+  (menghapus tugas + menghentikan daemon; perintah manual tetap bisa dipakai).
+- Lihat daemon di Task Manager: proses `perfman.exe` (jalankan daemon
+  manual `perfman daemon` bila ingin melihat lognya di jendela).
 
 ## File di paket ini
 
 | File | Fungsi |
 |---|---|
-| `perfman.exe` | Program utama (mandiri, tanpa DLL eksternal) |
-| `MULAI-SEKARANG.bat` | Menu interaktif — cara pakai paling mudah |
-| `TROUBLESHOOTING.txt` | Panduan lengkap bila exe "tidak mau jalan" |
+| `perfman.exe` | Program utama — double-click = monitor live |
+| `MULAI-SEKARANG.bat` | Menu interaktif lengkap |
+| `TROUBLESHOOTING.txt` | Panduan lengkap bila ada kendala |
 | `SHA256SUMS.txt` | Sidik jari file untuk verifikasi unduhan |
 | `perfman.toml` | Contoh config — taruh di samping exe atau di `%APPDATA%\perfman-rs\` |
-| `scripts\install-task.bat` | Pasang auto-start login |
-| `scripts\uninstall-task.bat` | Copot auto-start |
+| `scripts\install-task.bat` | Pasang daemon latar belakang (as administrator) |
+| `scripts\uninstall-task.bat` | Copot daemon + hentikan optimasi otomatis |
+| `scripts\daemon-launcher.vbs` | Peluncur jendela-tersembunyi untuk Task Scheduler |
 | `scripts\*.ps1` | Script PowerShell yang dipanggil .bat di atas |
 
 ## Kustomisasi cepat (opsional)
@@ -111,6 +122,8 @@ priority = "below_normal"
 ```
 
 Prioritas valid: idle, below_normal, normal, above_normal, high.
+Data daemon disimpan di `%APPDATA%\perfman-rs\daemon.state`
+(hanya dibaca monitor; boleh dihapus kapan saja).
 
 ## Catatan keamanan
 
