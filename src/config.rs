@@ -298,7 +298,7 @@ pub const DEFAULT_TOML: &str = r##"# ===========================================
 # Perubahan berlaku saat program dijalankan ulang.
 # =====================================================================
 
-# Jeda antar siklus pada mode `watch` (detik)
+# Jeda antar siklus mode `daemon` (latar belakang) dan `watch` (detik)
 interval_secs = 5
 
 # Proses yang TIDAK PERNAH disentuh (prioritas/trim/affinity).
