@@ -64,6 +64,11 @@ impl Engine {
         self.protected.contains(&name.to_ascii_lowercase())
     }
 
+    /// Status guard RAM saat ini (untuk daemon state / monitor).
+    pub fn guard_armed(&self) -> bool {
+        self.guard.is_armed()
+    }
+
     /// Prioritas dasar sebuah proses: dari aturan config, atau Normal.
     fn baseline_priority(&self, name: &str) -> Priority {
         self.cfg
