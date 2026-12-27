@@ -1,21 +1,20 @@
 ========================================================================
- PERFMAN.EXE TIDAK JALAN? - PANDUAN PERBAIKAN (v0.1.1)
+ PERFMAN.EXE ADA MASALAH? - PANDUAN PERBAIKAN (v0.2.0)
  Urut dari kasus yang PALING SERING terjadi.
 ========================================================================
 
-GEJALA 1: Double-click -> jendela hitam muncul SEBENTAR lalu langsung
-           tertutup sendiri.
-Sebab   : Ini BUKAN error. PerfMan adalah program baris perintah.
-          Tanpa argumen ia menjalankan "status" yang selesai kurang
-          dari 1 detik, lalu jendela ikut tertutup - terlihat seperti
-          "tidak jalan".
-Solusi  : Sejak v0.1.1 jendela otomatis ditahan ("Tekan Enter untuk
-          menutup jendela...") saat dijalankan lewat double-click.
-          Pastikan versi Anda 0.1.1:
-              perfman.exe --version     -> harus tercetak: perfman 0.1.1
-          Atau pakai salah satu cara ini:
-          - Klik ganda MULAI-SEKARANG.bat  (menu lengkap, paling mudah)
-          - Jalankan dari Command Prompt (lihat CARA-PAKAI.txt)
+GEJALA 1: Double-click perfman.exe -> jendela hitam muncul SEBENTAR
+           lalu langsung tertutup sendiri.
+Sebab   : Ini BUKAN error. Sejak v0.2.0 double-click membuka MONITOR
+          LIVE; bila versi Anda lebih lama (v0.1.1 atau sebelumnya),
+          ia menjalankan "status" yang selesai < 1 detik lalu jendela
+          ikut tertutup - terlihat seperti "tidak jalan".
+Solusi  : Pastikan versi Anda 0.2.0:
+              perfman.exe --version     -> harus tercetak: perfman 0.2.0
+          Di v0.2.0 monitor menunggu Anda menekan Q sebelum menutup,
+          jadi tidak mungkin "kedip". Bila tetap tertutup sendiri,
+          jalankan lewat MULAI-SEKARANG.bat atau Command Prompt agar
+          pesan errornya sempat terbaca (lihat GEJALA 6).
 
 GEJALA 2: Muncul dialog biru "Windows protected your PC" (SmartScreen).
 Sebab   : perfman.exe diunduh dari internet dan belum punya tanda
@@ -71,8 +70,55 @@ Solusi  : Baca pesan setelah "ERROR:" - nama file dan baris yang bermasalah
           biasanya disebut. Coba pindahkan dulu config lama:
               ren "%APPDATA%\perfman-rs\perfman.toml" perfman.toml.bak
           lalu buat yang baru:  perfman.exe init
-          Sejak v0.1.1 pesan ERROR tidak lagi hilang begitu jendela
-          tertutup (otomatis ditahan bila dijalankan lewat double-click).
+
+------------------------------------------------------------------------
+ Khusus v0.2.0: masalah DAEMON LATAR BELAKANG
+------------------------------------------------------------------------
+
+GEJALA 7: Monitor menulis "BELUM TERPASANG" atau "TIDAK JALAN".
+Sebab A : Daemon memang belum dipasang (baru ekstrak, belum jalan
+          scripts\install-task.bat).
+Sebab B : install-task.bat dijalankan TANPA hak Administrator, jadi
+          Task Scheduler menolak RunLevel Highest / tugas gagal dibuat.
+Sebab C : Tugas ada tapi crash terus.
+Solusi  : 1. Klik kanan scripts\install-task.bat -> Run as administrator.
+             (bukan double-click biasa - harus lewat menu klik kanan!)
+          2. Buka perfman.exe (monitor) - dalam 5-10 detik kolom daemon
+             harus tertulis "STATUS: JALAN - pid ...".
+          3. Masih gagal? Jalankan daemon manual DI JENDELA agar
+             errornya terlihat:
+                 cd /d C:\Tools\PerfMan        (folder Anda)
+                 perfman.exe daemon
+             Bila muncul "daemon sudah berjalan (pid X)" berarti daemon
+             JUSTRU sudah jalan - monitor Anda mungkin membaca data lama.
+          4. Cek Task Scheduler: tekan Win+R -> taskschd.msc -> cari
+             "PerfMan Daemon" -> kolom "Last Run Result" harus 0x0.
+          5. Bila pesan error menyebut config, lihat GEJALA 6.
+
+GEJALA 8: Daemon jalan (STATUS: JALAN) tapi RAM tidak terasa lega.
+Sebab   : GUARD RAM memakai hysteresis + cooldown: ia hanya bertindak
+          saat RAM bebas < 15% (low_pct), lalu istirahat sampai RAM
+          bebas pulih > 25% dan minimal 30 detik. Kalau RAM Anda
+          "mepet sedikit" (bebas 16-20%), memang belum waktunya.
+Solusi  : - Buka monitor: kolom "Guard RAM" menunjukkan SIAGA
+            (belum perlu bertindak) atau DINGIN (masa pulih) - dua-duanya
+            normal, bukan error.
+          - Butuh RAM lega SEKARANG: perfman.exe trim -n 10
+            atau tekan T di dashboard.
+          - Ubah ambang di perfman.toml ([guard] low_pct/high_pct),
+            lalu restart daemon: Task Scheduler -> PerfMan Daemon ->
+            End -> Run.
+
+GEJALA 9: Daemon tidak jalan otomatis setelah restart PC, padahal
+           sudah pernah dipasang.
+Sebab A : Folder paket dipindahkan/rename setelah instalasi - path di
+          tugas Task Scheduler masih menunjuk lokasi lama.
+Sebab B : Windows ditidurkan (sleep), bukan shutdown - trigger login
+          tidak terpicu ulang.
+Solusi  : - Jalankan ulang install-task.bat (as administrator) setiap
+            kali Anda memindahkan folder paket (tugas otomatis diperbarui).
+          - Setelah sleep: cukup buka Task Scheduler -> PerfMan Daemon ->
+            Run. Atau aktifkan "StartWhenAvailable" (sudah aktif default).
 
 ------------------------------------------------------------------------
  CARA PALING BERSIH MEMASTIKAN SEMUANYA (1 MENIT)
@@ -81,12 +127,15 @@ Solusi  : Baca pesan setelah "ERROR:" - nama file dan baris yang bermasalah
 2. Masuk ke folder tempat perfman.exe berada:
        cd /d C:\Tools\PerfMan        (sesuaikan dengan folder Anda)
 3. Tes minimal:
-       perfman.exe --version         -> tercetak: perfman 0.1.1
+       perfman.exe --version         -> tercetak: perfman 0.2.0
        perfman.exe status            -> tampil tabel CPU/RAM/proses
-   Kalau kedua tes ini jalan, program Anda BENAR-BENAR sehat - masalah
-   "tidak mau jalan" sebelumnya hanyalah soal cara menjalankannya.
-4. Untuk hasil terbaik: klik kanan Command Prompt -> Run as administrator,
-   lalu ulangi  perfman.exe optimize .
+       perfman.exe daemon             -> daemon jalan manual (Ctrl+C
+                                         untuk berhenti) dan MUNCUL
+                                         baris "[siklus N] ..." tiap 5s
+   Kalau ketiga tes ini jalan, program Anda BENAR-BENAR sehat.
+4. Lalu pasang mode otomatisnya:
+       klik kanan scripts\install-task.bat -> Run as administrator
+   dan pastikan lewat perfman.exe (monitor): STATUS: JALAN.
 
 ------------------------------------------------------------------------
  SUMBER RESMI
@@ -94,10 +143,12 @@ Solusi  : Baca pesan setelah "ERROR:" - nama file dan baris yang bermasalah
 - Source code + build otomatis resmi (GitHub Actions, exe MSVC asli
   Windows, bebas isu kompatibilitas compiler):
       https://github.com/gall54p-web/PERFR
-  Cara termudah: menu "Releases" -> unduh perfman-v0.1.1-windows-x64.zip
+  Cara termudah: menu "Releases" -> unduh perfman-v0.2.0-windows-x64.zip
   (tanpa perlu login GitHub).
   Alternatif: tab "Actions" -> run CI hijau -> unduh artifact
   "perfman-windows-x64" (perlu login GitHub) -> ekstrak -> perfman.exe.
 - Sidik jari SHA-256 resmi ada di file SHA256SUMS.txt pada paket ini.
 - Program tidak mematikan proses, tidak menyentuh registry, tidak
   menyuntik apa pun; semua aksi bisa dibalik manual lewat Task Manager.
+- Daemon hanya menulis dua file kecil di %APPDATA%\perfman-rs\
+  (daemon.state untuk monitor, daemon.lock anti-dobel).
