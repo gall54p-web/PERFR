@@ -1,0 +1,13 @@
+# Normalisasi akhir baris:
+# - .bat dan .vbs WAJIB CRLF agar cmd.exe / Windows Script Host
+#   memparsenya dengan andal (terutama perintah goto/label).
+# - File teks lain ikuti konvensi platform (LF di repo).
+* text=auto
+
+*.bat text eol=crlf
+*.vbs text eol=crlf
+
+# File berikut tidak pernah dianggap teks (jaga isi bit-nya).
+*.png binary
+*.exe binary
+*.zip binary
