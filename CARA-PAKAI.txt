@@ -95,9 +95,9 @@ Copot dengan `scripts\uninstall-task.bat`.
 | `TROUBLESHOOTING.txt` | Panduan lengkap bila exe "tidak mau jalan" |
 | `SHA256SUMS.txt` | Sidik jari file untuk verifikasi unduhan |
 | `perfman.toml` | Contoh config — taruh di samping exe atau di `%APPDATA%\perfman-rs\` |
-| `scripts/install-task.bat` | Pasang auto-start login |
-| `scripts/uninstall-task.bat` | Copot auto-start |
-| `scripts/*.ps1` | Script PowerShell yang dipanggil .bat di atas |
+| `scripts\install-task.bat` | Pasang auto-start login |
+| `scripts\uninstall-task.bat` | Copot auto-start |
+| `scripts\*.ps1` | Script PowerShell yang dipanggil .bat di atas |
 
 ## Kustomisasi cepat (opsional)
 

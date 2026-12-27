@@ -136,7 +136,7 @@ impl App {
         let mut rows = self.snap.processes.clone();
         match self.sort {
             SortMode::Ram => rows.sort_by(|a, b| b.working_set.cmp(&a.working_set)),
-            SortMode::Cpu => rows.sort_by(|a, b| b.cpu_pct.total_cmp(&b.cpu_pct)),
+            SortMode::Cpu => rows.sort_by(|a, b| b.cpu_pct.total_cmp(&a.cpu_pct)),
             SortMode::Name => rows
                 .sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
         }
