@@ -1,0 +1,99 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION: "0.1.1"
+
+jobs:
+  build-windows-release:
+    name: Build, test & release (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pasang toolchain Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Unit test (logika murni)
+        run: cargo test --release
+
+      - name: Smoke test CLI
+        run: |
+          target\release\perfman.exe --version
+          target\release\perfman.exe rules
+
+      - name: Susun paket (ZIP + SHA256SUMS)
+        shell: pwsh
+        run: |
+          $v = $env:VERSION
+          $name = "perfman-v$v-windows-x64"
+          $src = "perfman-rs-v$v-source"
+
+          Copy-Item target/release/perfman.exe perfman.exe -Force
+
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          Copy-Item perfman.exe, MULAI-SEKARANG.bat, CARA-PAKAI.txt, TROUBLESHOOTING.txt -Destination $name -Force
+          Copy-Item perfman.example.toml "$name/perfman.toml" -Force
+          New-Item -ItemType Directory -Force -Path "$name/scripts" | Out-Null
+          Copy-Item scripts/*.bat, scripts/*.ps1 "$name/scripts" -Force
+          $shaExe = (Get-FileHash perfman.exe -Algorithm SHA256).Hash.ToLower()
+          "$shaExe  perfman.exe" | Set-Content "$name/SHA256SUMS.txt"
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+
+          New-Item -ItemType Directory -Force -Path $src | Out-Null
+          Copy-Item -Recurse -Force src, scripts, .github -Destination $src
+          Copy-Item Cargo.toml, Cargo.lock, LICENSE, README.md, CARA-PAKAI.txt, TROUBLESHOOTING.txt, MULAI-SEKARANG.bat, perfman.example.toml, .gitignore -Destination $src -Force
+          Compress-Archive -Path $src -DestinationPath "$src.zip"
+
+          Remove-Item SHA256SUMS.txt -ErrorAction SilentlyContinue
+          foreach ($f in @("perfman.exe", "$name.zip", "$src.zip")) {
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            "$h  $f" | Add-Content SHA256SUMS.txt
+          }
+          Get-Content SHA256SUMS.txt
+
+      - name: Buat release + unggah aset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: "perfman v${{ env.VERSION }}"
+          fail_on_unmatched_files: true
+          body: |
+            Build otomatis resmi oleh GitHub Actions (windows-latest, MSVC).
+
+            Cara pakai: unduh perfman-v0.1.1-windows-x64.zip, ekstrak
+            (misal ke C:\Tools\PerfMan), lalu klik ganda MULAI-SEKARANG.bat.
+            Bila SmartScreen muncul: More info lalu Run anyway (penjelasan
+            lengkap ada di TROUBLESHOOTING.txt di dalam paket).
+
+            Perintah: status, optimize, watch, trim, boost, calm, rules,
+            init, dashboard.
+          files: |
+            perfman-v0.1.1-windows-x64.zip
+            perfman-rs-v0.1.1-source.zip
+            perfman.exe
+            SHA256SUMS.txt
+
+      - name: Simpan Cargo.lock hasil resolve
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "chore: pin Cargo.lock hasil resolve dependencies" || echo "Cargo.lock tidak berubah"
+          git push
