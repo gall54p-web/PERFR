@@ -1,8 +1,17 @@
 # PerfMan — Windows Performance Management · Rust
 
-**Native Windows Performance Management** satu file `.exe` dari Rust, dibuat agar PC Windows 10 Pro (64-bit) **tidak lag saat Anda membuka banyak aplikasi sekaligus plus file Excel berat, setiap hari**.
+**Native Windows Performance Management** satu file `.exe` dari Rust, dibuat agar PC Windows 10 Pro (64-bit) **tidak lag saat Anda membuka banyak aplikasi sekaligus plus file Excel berat, setiap hari, berjam-jam**.
 
 Tidak ada driver. Tidak menyentuh registry. Tidak mematikan proses apa pun. Semuanya memakai API resmi Win32: `SetPriorityClass`, `SetProcessAffinityMask`, dan `EmptyWorkingSet` — teknik yang sama dengan Task Manager / Sysinternals, bukan "RAM booster" mitos.
+
+## Arsitektur v0.2.0: satu exe, dua peran
+
+| Peran | Apa yang dilakukan |
+|---|---|
+| **DAEMON** (`perfman daemon`) | **Pengoptimal latar belakang.** Jalan tersembunyi tanpa jendela, dengan hak tertinggi (Administrator), dipasang SEKALI lewat `scripts\install-task.bat` lalu otomatis hidup tiap login. Ia yang bekerja: guard RAM, auto-prioritas, affinity. |
+| **MONITOR** (`perfman` / double-click) | **Tampilan pemantau live.** Murni memantau: CPU/RAM sistem + status daemon (pid, uptime, guard, total RAM yang dibebaskan) + riwayat aksinya. Tidak pernah mengubah apa pun. |
+
+Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus; monitor membaca file itu. Jadi Anda bisa membuka/menutup monitor kapan saja tanpa mengganggu optimasi.
 
 ---
 
@@ -10,14 +19,16 @@ Tidak ada driver. Tidak menyentuh registry. Tidak mematikan proses apa pun. Semu
 
 | Penyebab | Yang terjadi | Solusi PerfMan |
 |---|---|---|
-| **RAM hampir habis** | Windows sibuk memindahkan halaman memori ke disk (paging) — semua aplikasi terasa lambat | **Sistem GUARD RAM**: otomatis membebaskan working set proses rakus saat RAM mepet |
+| **RAM hampir habis** | Windows sibuk memindahkan halaman memori ke disk (paging) — semua aplikasi terasa lambat | **SISTEM GUARD RAM**: otomatis membebaskan working set proses rakus saat RAM mepet |
 | **Prioritas rata** | OneDrive, browser background, indexer, chat berbagi CPU dengan prioritas yang sama seperti Excel yang sedang Anda pakai | **Auto-prioritas**: aplikasi di depan otomatis naik ke *High*, background turun ke *Below Normal* |
 | **Berebut core** | Proses background menyebar ke semua core, Excel yang berat harus antre | **CPU affinity**: proses background dikunci ke core terakhir, core terdepan bebas untuk aplikasi utama |
 
 ## Fitur
 
-- **SISTEM GUARD RAM** — penjaga RAM otomatis dengan *watermark* dua arah (pemicu < 15% bebas, pulih > 25%), cooldown, hysteresis, dan daftar proses terlindungi. Detail: [Cara kerja Guard RAM](#cara-kerja-sistem-guard-ram).
-- **Auto-prioritas proses** — aplikasi yang sedang di depan (foreground) otomatis di-boost; saat fokus pindah, aplikasi sebelumnya dikembalikan ke prioritas aturannya. Excel selalu dijaga *High* lewat aturan default.
+- **Daemon latar belakang penuh akses** — dipasang Task Scheduler dengan `RunLevel Highest` (Administrator), jendela tersembunyi via launcher VBS, anti dobel, tanpa batas waktu 72 jam, auto-restart bila gagal.
+- **Monitor live** — double-click `perfman.exe` langsung membuka pemantau: CPU/RAM, aplikasi aktif, status daemon, dan aksi terakhir daemon. Tekan `Q` untuk keluar.
+- **SISTEM GUARD RAM** — *watermark* dua arah (pemicu < 15% bebas, pulih > 25%), cooldown, hysteresis, dan daftar proses terlindungi.
+- **Auto-prioritas proses** — aplikasi yang sedang di depan otomatis di-boost; saat fokus pindah, aplikasi sebelumnya dikembalikan ke prioritas aturannya. Excel selalu dijaga *High* lewat aturan default.
 - **CPU affinity untuk background** — kunci browser/chat/OneDrive ke N core terakhir (opsional, default nonaktif).
 - **Aturan per aplikasi (TOML)** — tambah/ubah aturan tanpa ngoding: `chrome.exe = "below_normal"`, dsb.
 - **Dashboard TUI live** — ala Task Manager di terminal, dengan tombol aksi langsung (trim/boost/calm/guard).
@@ -29,11 +40,15 @@ Tidak ada driver. Tidak menyentuh registry. Tidak mematikan proses apa pun. Semu
 
 1. Buka menu **Releases** repo ini (panel kanan), atau langsung:
    https://github.com/gall54p-web/PERFR/releases
-2. Unduh `perfman-v0.1.1-windows-x64.zip` — hasil build otomatis resmi
+2. Unduh `perfman-v0.2.0-windows-x64.zip` — hasil build otomatis resmi
    GitHub Actions di Windows asli — lalu ekstrak.
 3. Letakkan isinya di folder tetap, misal `C:\Tools\PerfMan\`.
 4. Verifikasi: `certutil -hashfile perfman.exe SHA256` dan cocokkan
    dengan `SHA256SUMS.txt` dari release yang sama.
+5. **Aktifkan optimasi latar belakang SEKALI**: klik kanan
+   `scripts\install-task.bat` → **Run as administrator** (memasang daemon
+   tersembunyi + hak penuh; berlaku juga di login berikutnya).
+6. Buka kapan pun butuh: klik ganda `perfman.exe` → monitor live.
 
 *(Alternatif: artifact run CI di tab Actions — unduh perlu login GitHub)*
 
@@ -53,42 +68,37 @@ cargo build --release
 ## Mulai cepat
 
 ```powershell
-perfman status      # lihat kondisi CPU, RAM, proses teratas
-perfman optimize    # optimasi sekali jalan
-perfman watch       # MODE HARIAN: pemantau otomatis (biarkan berjalan)
-perfman dashboard    # TUI live (tekan H untuk bantuan tombol)
+scripts\install-task.bat   # (klik kanan > Run as administrator) pasang daemon - SEKALI
+perfman                    # atau double-click perfman.exe -> MONITOR live (Q keluar)
+perfman optimize           # optimasi manual sekali jalan (bila tanpa daemon)
 ```
 
-Alternatif tanpa Command Prompt: klik ganda **`MULAI-SEKARANG.bat`** — menu interaktif lengkap. Sejak v0.1.1, double-click langsung ke `perfman.exe` juga aman (jendela otomatis ditahan, "Tekan Enter untuk menutup...").
+Daemon yang terpasang otomatis menjaga PC tiap 5 detik di latar belakang — tanpa jendela, tanpa ikon, tanpa yang perlu Anda klik. Untuk berhenti: `scripts\uninstall-task.bat`.
 
-`.exe` tidak mau jalan? Buka **`TROUBLESHOOTING.txt`** — daftar gejala dan solusinya, urut dari yang paling sering (SmartScreen, antivirus, double-click yang hanya "kedip", dll.).
-
-Untuk pemakaian sehari-hari, tinggal pasang **auto-start sekali**:
-
-```powershell
-scripts\install-task.bat     # daftarkan tugas "PerfMan Watch" saat login
-```
+`.exe` tidak mau jalan? Buka **`TROUBLESHOOTING.txt`** — daftar gejala dan solusinya, urut dari yang paling sering (SmartScreen, antivirus, double-click yang hanya "kedip", daemon tidak jalan, dll.).
 
 ## Daftar perintah
 
 | Perintah | Fungsi |
 |---|---|
-| `perfman status` | Ringkasan CPU/RAM + 15 proses teratas berdasarkan RAM |
-| `perfman optimize` | Satu siklus penuh: aturan + boost foreground + affinity + guard. Tambah `--force` untuk paksa trim |
-| `perfman watch [-i detik]` | Mode pemantau berulang (default 5 detik; `Ctrl+C` berhenti) |
+| `perfman` / `perfman monitor` | **MONITOR live** (default saat double-click): CPU/RAM + status + riwayat aksi daemon. `Q` keluar |
+| `perfman daemon [-i detik]` | **Pengoptimal latar belakang** — biasanya dipasang lewat `install-task.bat`, bukan dijalankan manual |
+| `perfman status` | Ringkasan sekali jalan: CPU/RAM + 15 proses teratas berdasarkan RAM |
+| `perfman optimize` | Satu siklus penuh manual: aturan + boost foreground + affinity + guard. Tambah `--force` untuk paksa trim |
+| `perfman watch [-i detik]` | Mode pemantau lama: optimasi berulang DI JENDELA TERLIHAT (`Ctrl+C` berhenti) |
 | `perfman trim [-n N]` | Bebaskan RAM sekarang: trim N proses teratas (default dari config) |
 | `perfman boost <pid\|nama>` | Naikkan proses ke *High* — mis. `perfman boost excel` |
 | `perfman calm <pid\|nama>` | Turunkan ke *Below Normal* + trim memorinya — mis. `perfman calm chrome` |
 | `perfman rules` | Tampilkan config aktif, aturan, dan daftar terlindungi |
 | `perfman init` | Tulis file config default ke `%APPDATA%\perfman-rs\perfman.toml` (`--stdout` untuk cetak) |
-| `perfman dashboard` | Dashboard TUI: `T` trim, `B` boost, `C` calm, `G` guard, `1/2/3` urut, `Q` keluar |
+| `perfman dashboard` | Dashboard TUI interaktif: `T` trim, `B` boost, `C` calm, `G` guard, `1/2/3` urut, `Q` keluar |
 
 ## Konfigurasi (TOML)
 
 `perfman init` membuat file lengkap beranotasi di `%APPDATA%\perfman-rs\perfman.toml`. Urutan pencarian: `--config` → `%APPDATA%\perfman-rs\perfman.toml` → di samping `perfman.exe` → folder kerja. Contoh isian (lihat juga `perfman.example.toml`):
 
 ```toml
-interval_secs = 5
+interval_secs = 5      # jeda siklus daemon/watch (detik)
 
 [foreground]
 boost_enabled = true
@@ -116,7 +126,14 @@ name     = "excel.exe"
 priority = "high"
 ```
 
-Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"high"` (jangan pakai realtime). Setelah mengubah config, jalankan ulang program; cek dengan `perfman rules`.
+Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"high"` (jangan pakai realtime). Setelah mengubah config, jalankan ulang daemon (Task Scheduler → *PerfMan Daemon* → klik *Run* setelah *End*), atau jalankan ulang program; cek dengan `perfman rules`.
+
+## Cara kerja daemon latar belakang
+
+1. `scripts\install-task.bat` (as Administrator) mendaftarkan tugas **"PerfMan Daemon"** di Task Scheduler: pemicu saat login Anda, aksi `wscript.exe` + `scripts\daemon-launcher.vbs` (supaya tidak ada jendela hitam sekejap), **RunLevel Highest** = akses penuh ke semua proses, tanpa batas waktu, anti dobel, auto-restart bila gagal.
+2. Daemon (`perfman.exe daemon`) lalu berputar setiap `interval_secs`: menjalankan siklus engine penuh — aturan prioritas, boost aplikasi di depan, affinity, GUARD RAM — lalu menulis ringkasan ke `%APPDATA%\perfman-rs\daemon.state`.
+3. Monitor membaca file itu dan menampilkan status daemon: pid, uptime, jumlah siklus, status guard, total RAM yang dibebaskan, dan 30 aksi terakhir.
+4. Daemon menolak jalan dua kali (kunci PID di `daemon.lock`), jadi tugas yang dobel atau daemon manual + otomatis tidak akan bertabrakan.
 
 ## Cara kerja SISTEM GUARD RAM
 
@@ -125,24 +142,21 @@ Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"h
 3. Halaman RAM yang dilepas masuk ke *standby list* Windows; kalau proses itu membutuhkannya lagi, OS otomatis memuat ulang. **Tidak ada proses yang dibunuh, tidak ada data yang hilang.**
 4. Guard lalu menurunkan senjata dan baru siap lagi setelah RAM bebas pulih di atas **25%** (*hysteresis*) dan **cooldown 30 detik** terpenuhi — supaya tidak trim bolak-balik yang justru menambah kerja sistem.
 
-## Auto-start sehari-hari (Task Scheduler)
-
-`scripts\install-task.bat` mendaftarkan tugas **"PerfMan Watch"**: berjalan otomatis saat login, `perfman watch` sebagai argumen, tanpa batas waktu (Task Scheduler default mematikan tugas setelah 72 jam — sudah dimatikan di script), dan mengabaikan instance ganda. Copot kapan saja lewat `scripts\uninstall-task.bat`.
-
-Alternatif manual tanpa script: `Win+R` → `shell:startup` → buat shortcut ke `"C:\Tools\PerfMan\perfman.exe" watch`.
-
-**Disarankan menjalankan sebagai Administrator** (Task Scheduler > klik kanan tugas > Run with highest privileges, atau properti shortcut > Run as administrator). Tanpa admin program tetap berfungsi, tetapi proses milik sistem seperti `SearchIndexer` hanya bisa diatur dengan hak penuh.
-
 ## Keamanan — apa yang TIDAK dilakukan
 
 - Tidak mematikan (kill) proses apa pun.
 - Tidak menghapus file, service, atau registry.
 - Tidak menyuntik DLL / driver / hook.
 - Hanya tiga API Win32 resmi yang bisa dibalik kapan pun (Task Manager > *Set priority* > *Normal*).
+- Monitor tidak mengubah apa pun sama sekali — murni tampilan.
 
 ## FAQ
 
-**Beberapa proses tertulis "akses ditolak"** — proses terproteksi milik sistem; tanpa hak admin dilewati dengan aman. Jalankan sebagai Administrator untuk cakupan penuh.
+**Bagaimana tahu daemon benar-benar jalan?** Klik ganda `perfman.exe` — panel *PENGOPTIMAL LATAR BELAKANG* harus tertulis `STATUS: JALAN - pid ...`. Bila belum terpasang: jalankan `scripts\install-task.bat` as Administrator.
+
+**Kenapa tidak ada jendela/ikon daemon?** Memang begitu rancangannya: daemon tersembunyi supaya tidak mengganggu. Semua info ada di monitor; kontrol ada di Task Scheduler (*PerfMan Daemon*) dan `scripts\uninstall-task.bat`.
+
+**Beberapa proses tertulis "akses ditolak"** — tanpa hak admin, proses terproteksi dilewati dengan aman. Pastikan daemon dipasang via `install-task.bat` as Administrator (RunLevel Highest).
 
 **Apakah trim RAM merusak aplikasi?** Tidak. `EmptyWorkingSet` meminta proses melepas halaman yang jarang dipakai ke standby; aplikasi berjalan normal dan OS memuat ulang halaman saat dibutuhkan.
 
@@ -154,16 +168,19 @@ Alternatif manual tanpa script: `Win+R` → `shell:startup` → buat shortcut ke
 
 | Path | Isi |
 |---|---|
+| `src/daemon.rs` | Pengoptimal latar belakang: loop siklus, kunci anti-dobel, penulis state |
+| `src/monitor.rs` | Monitor live (ratatui): baca `daemon.state`, tampilkan status |
+| `src/state.rs` | Format file `daemon.state` (jembatan daemon→monitor) + parser |
 | `src/win/native.rs` | Semua pemanggilan Win32 (`windows` crate 0.59), `#[cfg(windows)]` |
 | `src/win/fallback.rs` | Stub rapi untuk platform lain (build/test lintas OS) |
 | `src/guard.rs` | Mesin GUARD RAM: watermark, hysteresis, pemilihan target |
 | `src/engine.rs` | Siklus: aturan → boost foreground → affinity → guard |
 | `src/process.rs` | Sampler proses + perhitungan CPU% (delta `GetProcessTimes`) |
 | `src/config.rs` | Config TOML, default, validasi, `DEFAULT_TOML` |
-| `src/tui.rs` | Dashboard ratatui |
-| `scripts/` | Pasang/copot auto-start Task Scheduler |
+| `src/tui.rs` | Dashboard ratatui (mode interaktif penuh) |
+| `scripts/` | Pasang/copot daemon Task Scheduler + launcher VBS tersembunyi |
 
-Menjalankan test: `cargo test` (logika murni jalan di semua OS — hysteresis guard, parsing config, format byte, mask affinity).
+Menjalankan test: `cargo test` (logika murni jalan di semua OS — hysteresis guard, parsing config, format byte, mask affinity, format state daemon).
 
 ## Lisensi
 
