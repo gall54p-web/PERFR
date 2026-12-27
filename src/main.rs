@@ -1,11 +1,20 @@
 //! perfman - Windows Performance Management (native Rust).
 //! Tujuan: PC Windows 10 Pro tetap responsif saat multitasking berat -
 //! banyak aplikasi + file Excel besar dibuka bersamaan, dipakai sehari-hari.
+//!
+//! Sejak v0.2.0 arsitekturnya dua peran dalam SATU file exe:
+//! - `perfman daemon` : PENGOPTIMAL LATAR BELAKANG (dipasang Task Scheduler,
+//!   jendela tersembunyi, hak penuh) yang menjalankan engine tiap siklus.
+//! - `perfman` / `perfman monitor` : PEMANTAU LIVE - hanya menampilkan,
+//!   tidak pernah mengubah apa pun.
 
 mod config;
+mod daemon;
 mod engine;
 mod guard;
+mod monitor;
 mod process;
+mod state;
 mod tui;
 mod util;
 mod win;
@@ -21,9 +30,10 @@ use process::Sampler;
 use util::fmt_bytes;
 
 const ABOUT: &str = "PerfMan - Windows Performance Management (native Rust)\n\
-Menjaga PC tetap responsif saat multitasking berat: guard RAM otomatis,\n\
-auto-prioritas proses (boost foreground, turunkan background), CPU affinity,\n\
-aturan per aplikasi (TOML), dan dashboard TUI live.";
+Dua peran dalam satu exe: (1) DAEMON pengoptimal latar belakang yang\n\
+jalan tersembunyi dengan hak penuh - guard RAM, auto-prioritas, affinity,\n\
+aturan per aplikasi (TOML); (2) MONITOR live yang hanya memantau dan\n\
+menampilkan status sistem + aksi daemon.";
 
 #[derive(Parser)]
 #[command(name = "perfman", version, about = ABOUT)]
@@ -42,7 +52,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Ringkasan sistem: CPU, RAM, dan proses teratas
+    /// PEMANTAU LIVE (default saat double-click): tampilan CPU/RAM + status
+    /// daemon latar belakang + riwayat aksinya. Hanya memantau, tidak mengubah.
+    Monitor,
+    /// JALANKAN PENGOPTIMAL LATAR BELAKANG (dipasang otomatis oleh
+    /// scripts\install-task.bat; biasanya tidak perlu dijalankan manual)
+    Daemon {
+        /// Jeda antar siklus dalam detik (default: dari config, 5 detik)
+        #[arg(short = 'i', long)]
+        interval: Option<u64>,
+    },
+    /// Ringkasan sekali jalan: CPU, RAM, dan proses teratas
     Status,
     /// Optimasi sekali jalan: aturan + boost foreground + affinity + guard RAM
     Optimize {
@@ -50,7 +70,8 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Mode pemantau harian: optimasi otomatis berulang (Ctrl+C untuk berhenti)
+    /// Mode pemantau lama: optimasi berulang DI JENDELA INI (Ctrl+C berhenti).
+    /// Gunakan `daemon` bila ingin optimasi berjalan tersembunyi di latar belakang.
     Watch {
         /// Jeda antar siklus dalam detik (default: dari config, 5 detik)
         #[arg(short = 'i', long)]
@@ -121,17 +142,23 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
 
     match cli.cmd {
         // Tanpa subcommand = kemungkinan besar dijalankan lewat double-click:
-        // tampilkan status lalu TAHAN jendela agar output sempat terbaca.
+        // buka MONITOR LIVE (tampilan terus-menerus, bukan sekali jalan).
         None => {
-            cmd_status()?;
+            monitor::run()?;
             if from_explorer {
                 println!();
-                println!("(Dijalankan lewat double-click. Untuk fitur lengkap:");
-                println!(" klik ganda MULAI-SEKARANG.bat, atau buka Command Prompt");
-                println!(" dan lihat TROUBLESHOOTING.txt bila ada kendala.)");
+                println!("(Monitor ditutup. Optimasi tetap berjalan di latar");
+                println!(" belakang bila daemon sudah dipasang lewat");
+                println!(" scripts\\install-task.bat. Bila belum: jalankan file");
+                println!(" itu sekali sebagai Administrator.)");
                 pause_before_close();
             }
             Ok(())
+        }
+        Some(Cmd::Monitor) => monitor::run(),
+        Some(Cmd::Daemon { interval }) => {
+            let iv = interval.unwrap_or(cfg.interval_secs).max(1);
+            daemon::run(cfg, iv)
         }
         Some(Cmd::Status) => cmd_status(),
         Some(Cmd::Optimize { force }) => cmd_optimize(cfg, force),
@@ -282,6 +309,9 @@ fn cmd_status() -> Result<()> {
             p.cpu_pct
         );
     }
+    println!();
+    println!("Tip: `perfman monitor` = pemantau live (default double-click).");
+    println!("Optimasi latar belakang: pasang lewat scripts\\install-task.bat.");
     Ok(())
 }
 
