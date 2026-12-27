@@ -1,0 +1,122 @@
+# PerfMan v0.1.1 — Paket Siap Coba (Windows 10/11 64-bit)
+
+Satu file `perfman.exe` (~1 MB) untuk mengatasi lag saat membuka banyak
+aplikasi sekaligus + Excel berat di Windows 10 Pro. Native Rust, tanpa
+instalasi, tanpa driver, tanpa registry — hanya API resmi Win32
+(SetPriorityClass, SetProcessAffinityMask, EmptyWorkingSet).
+Aman dibalik kapan pun.
+
+BARU di v0.1.1:
+- Dijalankan lewat double-click? Jendela otomatis ditahan
+  ("Tekan Enter untuk menutup..."), termasuk saat ada error —
+  pesan error tidak lagi lenyap sebelum sempat terbaca.
+- Ada MULAI-SEKARANG.bat: menu interaktif tanpa perlu buka Command Prompt.
+- Ada TROUBLESHOOTING.txt: panduan kalau exe "tidak mau jalan".
+
+---
+
+## CARA 1 — Paling mudah: klik ganda MULAI-SEKARANG.bat
+
+1. Ekstrak ZIP ini, misal ke `C:\Tools\PerfMan\`
+2. Klik ganda `MULAI-SEKARANG.bat`
+3. Pilih menu: [1] Status, [2] Optimasi, [3] Pemantau, [4] Dashboard
+
+Klik kanan file .bat → *Run as administrator* bila ingin proses sistem
+(mis. SearchIndexer) ikut diatur.
+
+## CARA 2 — Coba 30 detik lewat Command Prompt
+
+1. Buka **Command Prompt** / **PowerShell** di folder itu:
+   - tahan `Shift` + klik-kanan area kosong folder → *Open PowerShell window here*
+2. Jalankan berurutan:
+
+```
+perfman.exe status
+perfman.exe optimize
+```
+
+- `status`  → lihat kondisi CPU, RAM, dan 15 proses paling rakus memori.
+- `optimize` → satu siklus penuh: aturan per aplikasi + boost aplikasi
+  depan + affinity background + Guard RAM. Jalan sekali lalu keluar.
+
+Kalau Excel sedang terbuka saat `optimize`, otomatis naik ke *High*,
+browser background turun ke *Below Normal* — rasakan bedanya.
+
+## CARA 3 — Mode harian (biarkan menjaga terus)
+
+```
+perfman.exe watch
+```
+
+Biarkan jendela ini terbuka (bisa diminimize). Setiap 5 detik ia:
+- menaikkan prioritas aplikasi yang sedang Anda pakai,
+- menurunkan background yang rakus (OneDrive, indexer, browser),
+- memicu **Guard RAM**: saat RAM bebas < 15%, 6 proses teratas di-trim
+  working set-nya (dilepas ke standby list — proses TIDAK dibunuh).
+
+Hentikan dengan `Ctrl+C`.
+
+## Dashboard interaktif (bonus)
+
+```
+perfman.exe dashboard
+```
+
+Tampilan ala Task Manager di terminal: gauge CPU/RAM, tabel proses live.
+Tombol: `T`=trim RAM sekarang, `B`=boost, `C`=calm, `G`=guard sekali,
+`1/2/3`=ubah urutan tabel, `H`=bantuan, `Q`=keluar.
+
+## Perintah lain yang berguna
+
+```
+perfman.exe boost excel      -> naikkan semua proses excel* ke High
+perfman.exe calm chrome      -> turunkan chrome ke Below Normal + trim RAM-nya
+perfman.exe trim -n 10       -> bebaskan RAM dari 10 proses teratas SEKARANG
+perfman.exe rules            -> lihat config & aturan aktif
+perfman.exe init             -> tulis config default ke %APPDATA%\perfman-rs\perfman.toml
+```
+
+## Auto-start tiap login (opsional)
+
+```
+scripts\install-task.bat
+```
+
+Mendaftarkan tugas **"PerfMan Watch"** di Task Scheduler: otomatis jalan
+`perfman watch` saat login, anti dobel, tanpa batas waktu 72 jam.
+Copot dengan `scripts\uninstall-task.bat`.
+
+## File di paket ini
+
+| File | Fungsi |
+|---|---|
+| `perfman.exe` | Program utama (mandiri, tanpa DLL eksternal) |
+| `MULAI-SEKARANG.bat` | Menu interaktif — cara pakai paling mudah |
+| `TROUBLESHOOTING.txt` | Panduan lengkap bila exe "tidak mau jalan" |
+| `SHA256SUMS.txt` | Sidik jari file untuk verifikasi unduhan |
+| `perfman.toml` | Contoh config — taruh di samping exe atau di `%APPDATA%\perfman-rs\` |
+| `scripts/install-task.bat` | Pasang auto-start login |
+| `scripts/uninstall-task.bat` | Copot auto-start |
+| `scripts/*.ps1` | Script PowerShell yang dipanggil .bat di atas |
+
+## Kustomisasi cepat (opsional)
+
+Buka `perfman.toml`: ubah `interval_secs`, ambang Guard RAM
+(`low_pct`/`high_pct`), jumlah proses di-trim (`top_n`), atau tambah aturan:
+
+```toml
+[[rules]]
+name     = "firefox.exe"
+priority = "below_normal"
+```
+
+Prioritas valid: idle, below_normal, normal, above_normal, high.
+
+## Catatan keamanan
+
+- SmartScreen mungkin memperingatkan (exe belum bertanda tangan digital):
+  klik *More info → Run anyway* — atau klik kanan perfman.exe →
+  Properties → centang *Unblock*. Detail lengkap: TROUBLESHOOTING.txt.
+- Program tidak pernah membunuh proses, tidak menyentuh registry,
+  tidak menyuntik apa pun. Semua aksi bisa dibalik manual dari Task Manager.
+- Source code terbuka: https://github.com/gall54p-web/PERFR
