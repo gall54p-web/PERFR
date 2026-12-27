@@ -1,0 +1,103 @@
+========================================================================
+ PERFMAN.EXE TIDAK JALAN? - PANDUAN PERBAIKAN (v0.1.1)
+ Urut dari kasus yang PALING SERING terjadi.
+========================================================================
+
+GEJALA 1: Double-click -> jendela hitam muncul SEBENTAR lalu langsung
+           tertutup sendiri.
+Sebab   : Ini BUKAN error. PerfMan adalah program baris perintah.
+          Tanpa argumen ia menjalankan "status" yang selesai kurang
+          dari 1 detik, lalu jendela ikut tertutup - terlihat seperti
+          "tidak jalan".
+Solusi  : Sejak v0.1.1 jendela otomatis ditahan ("Tekan Enter untuk
+          menutup jendela...") saat dijalankan lewat double-click.
+          Pastikan versi Anda 0.1.1:
+              perfman.exe --version     -> harus tercetak: perfman 0.1.1
+          Atau pakai salah satu cara ini:
+          - Klik ganda MULAI-SEKARANG.bat  (menu lengkap, paling mudah)
+          - Jalankan dari Command Prompt (lihat CARA-PAKAI.txt)
+
+GEJALA 2: Muncul dialog biru "Windows protected your PC" (SmartScreen).
+Sebab   : perfman.exe diunduh dari internet dan belum punya tanda
+          tangan digital (code signing), jadi SmartScreen bersikap
+          hati-hati. Ini normal untuk program open-source baru.
+Solusi  : Klik "More info" -> "Run anyway".
+          Supaya tidak muncul lagi (pilih salah satu):
+          - Klik kanan perfman.exe -> Properties -> centang "Unblock"
+            -> OK. (Kalau tombol Unblock ada, berarti Windows menandai
+            file hasil unduhan; cukup sekali saja.)
+          - Atau lakukan hal yang sama pada file ZIP SEBELUM diekstrak,
+            maka semua isi di dalamnya ikut "bersih".
+
+GEJALA 3: Muncul "This app can't run on your PC" / file tidak valid.
+Sebab   : (a) file rusak / tidak lengkap saat diunduh, atau
+          (b) Windows Anda 32-bit (PerfMan hanya untuk 64-bit).
+Solusi  : Cek ukuran file perfman.exe - kira-kira 1 MB.
+          Cocokkan sidik jari SHA-256:
+              certutil -hashfile perfman.exe SHA256
+          hasilnya harus sama dengan SHA256SUMS.txt yang diunduh dari
+          release yang SAMA (ukuran tiap build bisa sedikit berbeda,
+          jadi selalu bandingkan dengan SHA256SUMS.txt satu paket).
+          Cek versi Windows: Settings -> System -> About -> "System type"
+          harus tertulis "64-bit operating system".
+          Bila ukuran/SHA berbeda: unduh ulang paketnya.
+
+GEJALA 4: perfman.exe HILANG setelah diekstrak, ATAU double-click tidak
+           menimbulkan reaksi apa pun, ATAU muncul "Operation did not
+           complete successfully because the file contains a virus".
+Sebab   : Antivirus (mis. Windows Defender) memindahkan perfman.exe ke
+          karantina. Ini false positive yang umum untuk exe buatan
+          Rust yang belum bertanda tangan - bukan berarti file berbahaya.
+Solusi  : 1. Buka Windows Security -> Virus & threat protection ->
+             "Protection history".
+          2. Pilih entri perfman -> "Actions" -> "Allow" / "Restore".
+          3. Jalankan ulang.
+          Alternatif bila tidak ingin mengubah pengaturan antivirus:
+          pakai perfman.exe hasil build otomatis resmi dari GitHub
+          (lihat bagian SUMBER RESMI di bawah), atau build sendiri
+          dari source code (cargo build --release di Windows).
+
+GEJALA 5: Muncul kotak "The code execution cannot proceed because
+          XXXXX.dll was not found".
+Sebab   : Windows Anda terlalu lama (Windows 7/8). PerfMan memakai API
+          yang hanya ada di Windows 10/11.
+Solusi  : Perbarui Windows ke versi 10 (64-bit) atau 11.
+
+GEJALA 6: Jendela terbuka dan terlihat teks "ERROR: ..."
+Sebab   : Program JALAN, tapi ada masalah lingkungan. Contoh paling
+          umum: file perfman.toml (config) yang lama/hasil edit manual
+          mengandung kesalahan TOML.
+Solusi  : Baca pesan setelah "ERROR:" - nama file dan baris yang bermasalah
+          biasanya disebut. Coba pindahkan dulu config lama:
+              ren "%APPDATA%\perfman-rs\perfman.toml" perfman.toml.bak
+          lalu buat yang baru:  perfman.exe init
+          Sejak v0.1.1 pesan ERROR tidak lagi hilang begitu jendela
+          tertutup (otomatis ditahan bila dijalankan lewat double-click).
+
+------------------------------------------------------------------------
+ CARA PALING BERSIH MEMASTIKAN SEMUANYA (1 MENIT)
+------------------------------------------------------------------------
+1. Buka Command Prompt: tekan Win+R, ketik  cmd , Enter.
+2. Masuk ke folder tempat perfman.exe berada:
+       cd /d C:\Tools\PerfMan        (sesuaikan dengan folder Anda)
+3. Tes minimal:
+       perfman.exe --version         -> tercetak: perfman 0.1.1
+       perfman.exe status            -> tampil tabel CPU/RAM/proses
+   Kalau kedua tes ini jalan, program Anda BENAR-BENAR sehat - masalah
+   "tidak mau jalan" sebelumnya hanyalah soal cara menjalankannya.
+4. Untuk hasil terbaik: klik kanan Command Prompt -> Run as administrator,
+   lalu ulangi  perfman.exe optimize .
+
+------------------------------------------------------------------------
+ SUMBER RESMI
+------------------------------------------------------------------------
+- Source code + build otomatis resmi (GitHub Actions, exe MSVC asli
+  Windows, bebas isu kompatibilitas compiler):
+      https://github.com/gall54p-web/PERFR
+  Cara termudah: menu "Releases" -> unduh perfman-v0.1.1-windows-x64.zip
+  (tanpa perlu login GitHub).
+  Alternatif: tab "Actions" -> run CI hijau -> unduh artifact
+  "perfman-windows-x64" (perlu login GitHub) -> ekstrak -> perfman.exe.
+- Sidik jari SHA-256 resmi ada di file SHA256SUMS.txt pada paket ini.
+- Program tidak mematikan proses, tidak menyentuh registry, tidak
+  menyuntik apa pun; semua aksi bisa dibalik manual lewat Task Manager.
