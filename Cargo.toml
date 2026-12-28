@@ -1,9 +1,9 @@
 [package]
 name = "perfman-rs"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.74"
-description = "PerfMan - Windows Performance Management native Rust: daemon pengoptimal latar belakang (guard RAM, auto-prioritas, affinity) + monitor live, agar multitasking berat (banyak aplikasi + Excel besar) tidak lag"
+description = "PerfMan - Windows Performance Management native Rust: daemon pengoptimal latar belakang (guard RAM, auto-prioritas, affinity) + monitor live + dashboard web dari HP (tunnel Cloudflare + Telegram), agar multitasking berat (banyak aplikasi + Excel besar) tidak lag"
 license = "MIT"
 repository = "https://github.com/gall54p-web/PERFR"
 keywords = ["windows", "performance", "ram", "priority", "affinity"]
@@ -17,16 +17,28 @@ path = "src/main.rs"
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 toml = "0.8"
+ureq = { version = "2.10", features = ["json"] }
+ratatui = "0.29"
+
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_FileSystem",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Wdk_System_SystemInformation",
 ] }
-ratatui = "0.29"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [profile.release]
 lto = true

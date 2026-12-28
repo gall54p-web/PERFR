@@ -246,3 +246,114 @@ pub fn system_core_mask() -> Result<u64> {
         Ok(sm as u64)
     }
 }
+
+// ------------------------------------------------------------------
+// info tambahan untuk dashboard web (v0.4.0)
+// ------------------------------------------------------------------
+
+/// Waktu (idle, total) PER CORE, satuan 100ns - grafik per-core.
+/// NtQuerySystemInformation(SystemProcessorPerformanceInformation=8).
+pub fn per_core_times() -> Result<Vec<(u64, u64)>> {
+    use windows::Wdk::System::SystemInformation::NtQuerySystemInformation;
+    use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
+
+    const SYS_PROC_PERF: i32 = 8; // SystemProcessorPerformanceInformation
+
+    let count = system_core_mask()
+        .map(|m| m.count_ones().max(1))
+        .unwrap_or(1) as usize;
+    let len = count * size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
+    let mut buf = vec![0u8; len];
+    let mut ret_len: u32 = 0;
+    unsafe {
+        let st = NtQuerySystemInformation(
+            windows::Wdk::System::SystemInformation::SYSTEM_INFORMATION_CLASS(SYS_PROC_PERF),
+            buf.as_mut_ptr() as *mut core::ffi::c_void,
+            len as u32,
+            &mut ret_len,
+        );
+        if st.is_err() {
+            return Err(anyhow!("query waktu per-core gagal: {st:?}"));
+        }
+    }
+    let infos = unsafe {
+        std::slice::from_raw_parts(
+            buf.as_ptr() as *const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION,
+            count,
+        )
+    };
+    Ok(infos
+        .iter()
+        .map(|i| {
+            let idle = i.IdleTime as u64;
+            // KernelTime di sini SUDAH termasuk idle; total = kernel + user
+            let total = (i.KernelTime + i.UserTime) as u64;
+            (idle, total)
+        })
+        .collect())
+}
+
+/// Daftar partisi (GetLogicalDrives + GetDiskFreeSpaceExW).
+pub fn disks() -> Result<Vec<DiskInfo>> {
+    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetLogicalDrives};
+    use windows::core::PCWSTR;
+
+    let mask = unsafe { GetLogicalDrives() };
+    let mut out = Vec::new();
+    for i in 0..26u32 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let letter = char::from(b'A' + i as u8);
+        let root: Vec<u16> = format!("{letter}:\\")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let (mut avail, mut total, mut free2) = (0u64, 0u64, 0u64);
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                PCWSTR(root.as_ptr()),
+                Some(&mut avail),
+                Some(&mut total),
+                Some(&mut free2),
+            )
+            .is_ok()
+        };
+        if ok && total > 0 {
+            out.push(DiskInfo {
+                device: format!("{letter}:"),
+                mount: format!("{letter}:\\"),
+                total,
+                free: avail,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Total byte rx/tx semua antarmuka (GetIfTable2), untuk kecepatan jaringan.
+pub fn net_counters() -> Result<(u64, u64)> {
+    use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    let rc = unsafe { GetIfTable2(&mut table) };
+    if rc.0 != 0 || table.is_null() {
+        return Err(anyhow!("GetIfTable2 gagal: {}", rc.0));
+    }
+    let (mut rx, mut tx) = (0u64, 0u64);
+    unsafe {
+        let n = (*table).NumEntries as usize;
+        for i in 0..n {
+            let row = &(*table).Table[i];
+            rx += row.InOctets;
+            tx += row.OutOctets;
+        }
+        FreeMibTable(table as *const core::ffi::c_void);
+    }
+    Ok((rx, tx))
+}
+
+/// Nama PC (variabel lingkungan COMPUTERNAME, tanpa API tambahan).
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
+}

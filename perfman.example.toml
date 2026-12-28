@@ -45,6 +45,14 @@ top_n       = 6        # jumlah proses teratas yang di-trim sekali aksi
 cooldown_secs      = 30      # jeda minimal antar aksi guard (detik)
 min_working_set_mb = 150     # proses yang RAM-nya di bawah ini tidak dianggap
 
+# Mode APLIKASI BERAT DI DEPAN (mis. Excel file besar): saat aplikasi
+# aktif memakai RAM >= fg_big_mb, guard jadi lebih peka (pemicu
+# low_pct + fg_margin_pct) dan mem-trim lebih banyak background
+# (fg_top_n) - PC tetap responsif justru saat Anda bekerja.
+fg_big_mb     = 800    # ambang "aplikasi berat" di depan (MB working set)
+fg_margin_pct = 5      # sensitivitas tambahan saat aplikasi berat (%)
+fg_top_n      = 10     # jumlah proses background yang di-trim saat itu
+
 [affinity]
 # Kunci proses background tertentu ke N core TERAKHIR,
 # agar aplikasi utama (Excel dsb.) bebas memakai core terdepan.
@@ -52,6 +60,27 @@ min_working_set_mb = 150     # proses yang RAM-nya di bawah ini tidak dianggap
 enabled    = false
 last_cores = 2
 targets = ["chrome.exe", "msedge.exe", "firefox.exe", "teams.exe", "discord.exe", "onedrive.exe"]
+
+# ---------------------------------------------------------------------
+# DASHBOARD WEB (v0.4.0) - pantau PC dari HP/iPhone.
+# Jalankan:  perfman web            (mode web: optimasi + dashboard)
+#            perfman web --internet  (+ alamat trycloudflare.com dari mana saja)
+# ---------------------------------------------------------------------
+
+[web]
+port = 8000            # port dashboard (CLI --port menimpa)
+# pin = "123456"       # PIN pelindung; biarkan komentar = tanpa PIN
+
+# ---------------------------------------------------------------------
+# NOTIFIKASI TELEGRAM (opsional): alamat dashboard dikirim saat program
+# dinyalakan dan saat alamatnya berubah. token dari @BotFather,
+# chat_id = angka ID Anda (cara mencarinya di CARA-PAKAI.txt).
+# JANGAN pernah mengunggah token ke tempat umum.
+# ---------------------------------------------------------------------
+
+[telegram]
+token   = ""
+chat_id = ""
 
 # ---------------------------------------------------------------------
 # Aturan prioritas per nama proses (nama exe, tidak case-sensitive).

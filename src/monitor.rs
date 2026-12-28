@@ -384,6 +384,7 @@ mod tests {
         Snapshot {
             mem: MemStatus { load_pct: 60, total: 16 * gb, avail: 6 * gb },
             cpu_pct: 23.5,
+            per_core: vec![10.0; 4],
             processes: vec![ProcessInfo {
                 pid: 1,
                 ppid: 0,

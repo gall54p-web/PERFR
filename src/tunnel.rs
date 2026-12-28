@@ -1,0 +1,311 @@
+//! tunnel - pengelolaan cloudflared (Quick Tunnel gratis, v0.4.0).
+//!
+//! cloudflared adalah program resmi Cloudflare. Ditangani di sini:
+//! - dicari (sebelah exe / PATH) atau diunduh dari halaman rilis resmi,
+//! - salinan lama (lebih tua dari +-120 hari) otomatis disegarkan,
+//! - dijalankan dengan `tunnel --url http://127.0.0.1:PORT`, alamat
+//!   https://xxxx.trycloudflare.com diparse dari keluarannya,
+//! - mati -> dibuat ulang otomatis dengan jeda mundur (maks 10 menit).
+//!
+//! Thread `watch` menulis alamat ke Arc<Mutex<Option<String>>> yang
+//! juga dipakai dashboard; loop web memantau perubahan itu untuk
+//! memperbarui alamat_ip.txt + notifikasi Telegram.
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+/// Umur maksimal salinan cloudflared milik kita sebelum disegarkan.
+const MAKS_UMUR_SECS: u64 = 120 * 86400;
+
+/// Thread watchdog tunnel: panggil `on_url(Some(url))` tiap alamat baru
+/// dan `on_url(None)` saat terputus, lalu buat ulang otomatis dengan
+/// jeda mundur (maks 10 menit).
+pub fn watch<F>(port: u16, on_url: F, log: fn(&str))
+where
+    F: Fn(Option<String>) + Send + 'static,
+{
+    let mut jeda = 10u64;
+    let mut child: Option<Child> = None;
+    loop {
+        if let Some(c) = child.as_mut() {
+            // shortcut: prosesnya berhenti -> alamat mati, buat ulang
+            let _ = c.wait();
+            on_url(None);
+            log("[!] Tunnel terputus, membuat ulang...");
+            jeda = 10;
+        }
+        std::thread::sleep(Duration::from_secs(jeda));
+        match start(port, log) {
+            Some((c, url)) => {
+                on_url(Some(url.clone()));
+                log(&format!("[ok] Alamat internet: {url}"));
+                jeda = 10;
+                child = Some(c);
+            }
+            None => {
+                child = None;
+                jeda = (jeda * 2).min(600);
+            }
+        }
+    }
+}
+
+/// Jalankan cloudflared untuk satu quick tunnel. Mengembalikan proses +
+/// alamat https. Tunggu maksimal 25 detik sampai koneksi terdaftar.
+pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
+    let exe = ensure_cloudflared(log)?;
+    let mut cmd = Command::new(exe);
+    cmd.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")])
+        .arg("--no-autoupdate")
+        .arg("--protocol")
+        .arg("http2")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            log(&format!("[X] Gagal menjalankan cloudflared: {e}"));
+            return None;
+        }
+    };
+    let out = child.stdout.take()?;
+    let url = Arc::new(Mutex::new(None::<String>));
+    let siap = Arc::new(Mutex::new(false));
+    {
+        let url = url.clone();
+        let siap = siap.clone();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(out);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(u) = cari_url(&line) {
+                    if url.lock().unwrap().is_none() {
+                        *url.lock().unwrap() = Some(u);
+                    }
+                }
+                let low = line.to_ascii_lowercase();
+                if low.contains("registered tunnel connection") {
+                    *siap.lock().unwrap() = true;
+                    break;
+                }
+            }
+            // stream berhenti (proses mati): anggap selesai menunggu
+            *siap.lock().unwrap() = true;
+        });
+    }
+    // tunggu maks 25 detik alamat muncul + terdaftar
+    let batas = std::time::Instant::now() + Duration::from_secs(25);
+    while std::time::Instant::now() < batas {
+        if *siap.lock().unwrap() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let url = url.lock().unwrap().clone();
+    match url {
+        Some(u) => Some((child, u)),
+        None => {
+            log("[X] Tunnel gagal dibuat dalam 25 detik; akan dicoba lagi.");
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
+/// Cari alamat https://xxx.trycloudflare.com dalam satu baris keluaran.
+pub fn cari_url(line: &str) -> Option<String> {
+    // pola sederhana: "https://" + host trycloudflare.com
+    for kata in line.split_whitespace() {
+        let kata = kata.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != ':' && c != '.' && c != '-');
+        if let Some(rest) = kata.strip_prefix("https://") {
+            if rest.ends_with(".trycloudflare.com") && rest.len() > ".trycloudflare.com".len() {
+                return Some(kata.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Cari cloudflared: sebelah exe, subfolder bin, lalu PATH.
+pub fn find_cloudflared() -> Option<PathBuf> {
+    let nama = if cfg!(windows) { "cloudflared.exe" } else { "cloudflared" };
+    let mut v = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            v.push(dir.join(nama));
+            v.push(dir.join("bin").join(nama));
+        }
+    }
+    v.push(PathBuf::from(nama));
+    for p in v {
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // PATH
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let kandidat = dir.join(nama);
+        if kandidat.is_file() {
+            return Some(kandidat);
+        }
+    }
+    None
+}
+
+fn url_rilis() -> Option<(&'static str, &'static str)> {
+    let (plat, mach) = (std::env::consts::OS, std::env::consts::ARCH);
+    if plat == "windows" && (mach == "x86_64" || mach == "x64") {
+        Some((
+            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe",
+            "cloudflared.exe",
+        ))
+    } else if plat == "linux" {
+        match mach {
+            "x86_64" | "amd64" => Some((
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+                "cloudflared",
+            )),
+            "aarch64" | "arm64" => Some((
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64",
+                "cloudflared",
+            )),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+fn jalur_lokal(nama: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    Some(dir.join(nama))
+}
+
+/// Unduh cloudflared ke sebelah exe bila belum ada.
+pub fn download(log: fn(&str)) -> Option<PathBuf> {
+    let (url, nama) = url_rilis()?;
+    let dst = jalur_lokal(nama)?;
+    if dst.is_file() {
+        return Some(dst);
+    }
+    log("[i] Mengunduh cloudflared dari halaman resmi Cloudflare...");
+    unduh_ke(&url, &dst)?;
+    if !cfg!(windows) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    log("[ok] cloudflared siap.");
+    Some(dst)
+}
+
+/// Unduh ke file sementara lalu pindahkan (atomik sebisanya mungkin).
+fn unduh_ke(url: &str, dst: &Path) -> Option<()> {
+    let resp = match ureq::get(url).timeout(Duration::from_secs(120)).call() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[X] Unduhan cloudflared gagal: {e}");
+            return None;
+        }
+    };
+    let sementara = dst.with_extension("unduh");
+    let mut f = std::fs::File::create(&sementara).ok()?;
+    use std::io::Write;
+    let mut reader = resp.into_reader();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = match std::io::Read::read(&mut reader, &mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => {
+                let _ = std::fs::remove_file(&sementara);
+                return None;
+            }
+        };
+        if f.write_all(&buf[..n]).is_err() {
+            let _ = std::fs::remove_file(&sementara);
+            return None;
+        }
+    }
+    let ukuran = std::fs::metadata(&sementara).ok()?.len();
+    if ukuran < 5 * 1024 * 1024 {
+        let _ = std::fs::remove_file(&sementara);
+        return None; // unduhan tidak wajar
+    }
+    std::fs::rename(&sementara, dst).ok()
+}
+
+/// Pastikan cloudflared ada (unduh bila perlu) lalu segarkan bila tua.
+pub fn ensure_cloudflared(log: fn(&str)) -> Option<PathBuf> {
+    if let Some(exe) = find_cloudflared() {
+        segarkan_bila_tua(&exe, log);
+        return Some(exe);
+    }
+    download(log)
+}
+
+/// Ganti salinan cloudflared yang sudah tua (>120 hari) versi terbaru.
+/// Gagal mengunduh bukan masalah: versi lama tetap dipakai.
+fn segarkan_bila_tua(exe: &Path, log: fn(&str)) {
+    let Ok(meta) = std::fs::metadata(exe) else {
+        return
+    };
+    let Ok(modif) = meta.modified() else {
+        return
+    };
+    let umur = SystemTime::now().duration_since(modif).unwrap_or(Duration::ZERO);
+    if umur.as_secs() < MAKS_UMUR_SECS {
+        return;
+    }
+    // hanya salinan milik kita (sebelah exe) yang disegarkan
+    let Some((url, _)) = url_rilis() else {
+        return
+    };
+    let Some(nama) = exe.file_name().and_then(|n| n.to_str()) else {
+        return
+    };
+    let Some(dari_kita) = jalur_lokal(nama) else {
+        return
+    };
+    if exe != &dari_kita {
+        return; // milik PATH/winget: biarkan diperbarui pengelolanya sendiri
+    }
+    log(&format!(
+        "[i] cloudflared sudah {} hari - mengunduh versi terbaru...",
+        umur.as_secs() / 86400
+    ));
+    let sementara = exe.with_extension("baru");
+    if unduh_ke(&url, &sementara).is_some() {
+        if std::fs::rename(&sementara, exe).is_ok() {
+            log("[ok] cloudflared diperbarui.");
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(&sementara);
+    log("[!] Menyegarkan cloudflared gagal; lanjut dengan versi lama.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cari_url_dari_baris_cloudflared() {
+        // baris asli cloudflared (berantakan dengan tanda baca):
+        let line = "|  https://contoh-pc-abc123.trycloudflare.com  |";
+        assert_eq!(
+            cari_url(line),
+            Some("https://contoh-pc-abc123.trycloudflare.com".to_string())
+        );
+        let line2 = "2026-12-29T00:00:00Z INF +-----------------------------------------------------------------------------------------------+";
+        assert_eq!(cari_url(line2), None);
+        assert_eq!(cari_url("biasa saja"), None);
+    }
+}

@@ -40,7 +40,11 @@ impl Guard {
     }
 
     /// Bolehkah guard bertindak sekarang? Jika ya, tandai bahwa ia bertindak.
-    pub fn should_act(&mut self, free_pct: f32) -> bool {
+    ///
+    /// `low_pct` = ambang pemicu EFEKTIF - pemanggil boleh menurunkannya
+    /// (naikkan sensitivitas) saat aplikasi berat sedang di depan (v0.4.0);
+    /// biasanya cukup `self.cfg.low_pct`.
+    pub fn should_act(&mut self, free_pct: f32, low_pct: u32) -> bool {
         if !self.cfg.enabled {
             return false;
         }
@@ -48,7 +52,7 @@ impl Guard {
         let cooled = self
             .last_action
             .map_or(true, |t| now.duration_since(t) >= Duration::from_secs(self.cfg.cooldown_secs));
-        if self.armed && cooled && free_pct < self.cfg.low_pct as f32 {
+        if self.armed && cooled && free_pct < low_pct as f32 {
             self.armed = false;
             self.last_action = Some(now);
             return true;
@@ -107,6 +111,9 @@ mod tests {
             top_n: 3,
             cooldown_secs: 0, // 0 supaya test tidak tergantung waktu nyata
             min_working_set_mb: 100,
+            fg_big_mb: 800,
+            fg_margin_pct: 5,
+            fg_top_n: 10,
         }
     }
 
@@ -115,9 +122,9 @@ mod tests {
         let mut cfg = gcfg();
         cfg.cooldown_secs = 30;
         let mut g = Guard::new(cfg);
-        assert!(g.should_act(10.0)); // bertindak
+        assert!(g.should_act(10.0, 15)); // bertindak
         // masih armed? tidak - hysteresis menjaga; tapi cukup cek tidak bertindak lagi
-        assert!(!g.should_act(10.0));
+        assert!(!g.should_act(10.0, 15));
     }
 
     #[test]
@@ -125,17 +132,29 @@ mod tests {
         let mut g = Guard::new(gcfg());
         assert!(g.is_armed());
         // RAM sehat: tidak bertindak
-        assert!(!g.should_act(50.0));
+        assert!(!g.should_act(50.0, 15));
         // RAM mepet: bertindak, lalu turun senjata
-        assert!(g.should_act(10.0));
+        assert!(g.should_act(10.0, 15));
         assert!(!g.is_armed());
         // masih mepet tapi belum pulih: tidak bertindak lagi (hysteresis)
-        assert!(!g.should_act(12.0));
+        assert!(!g.should_act(12.0, 15));
         // pulih di atas high_pct: siap lagi (armed) tapi tidak auto bertindak
-        assert!(!g.should_act(30.0));
+        assert!(!g.should_act(30.0, 15));
         assert!(g.is_armed());
         // turun lagi: bertindak lagi
-        assert!(g.should_act(5.0));
+        assert!(g.should_act(5.0, 15));
+    }
+
+    #[test]
+    fn guard_ambang_dinamis_fg_berat() {
+        // v0.4.0: saat aplikasi berat di depan, ambang efektif = 15+5=20%.
+        let mut g = Guard::new(gcfg());
+        // RAM bebas 17%: normal TIDAK memicu (17 > 15)...
+        assert!(!g.should_act(17.0, 15));
+        // ...tapi mode aplikasi berat memicu (17 < 20).
+        let mut g2 = Guard::new(gcfg());
+        assert!(g2.should_act(17.0, 20));
+        assert!(!g2.is_armed()); // bertindak lalu turun senjata seperti biasa
     }
 
     #[test]
@@ -143,7 +162,7 @@ mod tests {
         let mut cfg = gcfg();
         cfg.enabled = false;
         let mut g = Guard::new(cfg);
-        assert!(!g.should_act(2.0));
+        assert!(!g.should_act(2.0, 15));
     }
 
     fn fake_snap() -> Snapshot {
@@ -162,6 +181,7 @@ mod tests {
         Snapshot {
             mem: MemStatus { load_pct: 90, total: 16 * gb, avail: 1 * gb },
             cpu_pct: 0.0,
+            per_core: vec![0.0; 4],
             processes: vec![
                 mk(100, "EXCEL.EXE", 4 * gb),
                 mk(101, "chrome.exe", 3 * gb),

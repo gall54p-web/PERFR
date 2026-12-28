@@ -185,18 +185,47 @@ impl Engine {
             }
         }
 
-        // ---- 4) GUARD RAM ------------------------------------------------
+        // ---- 4) GUARD RAM (sadar aplikasi berat di depan, v0.4.0) ---------
+        // Saat aplikasi yang sedang dipakai (mis. EXCEL dengan file besar)
+        // memakai RAM >= fg_big_mb, guard lebih peka (pemicu ditambah
+        // fg_margin_pct) dan mem-trim lebih banyak background (fg_top_n)
+        // supaya PC tidak lag justru saat Anda sedang bekerja.
         let mut freed_bytes: u64 = 0;
         let mut trimmed_count: usize = 0;
-        if self.guard.should_act(snap.free_pct()) {
-            let targets = select_targets(snap, &self.cfg.guard, &self.protected, self.self_pid);
+        let fg_ws = fg
+            .and_then(|pid| snap.get(pid))
+            .map(|p| p.working_set)
+            .unwrap_or(0);
+        let fg_big = self.cfg.guard.fg_big_mb.saturating_mul(1024 * 1024);
+        let heavy_fg = fg_ws >= fg_big;
+        let eff_low = if heavy_fg {
+            self.cfg.guard.low_pct.saturating_add(self.cfg.guard.fg_margin_pct)
+        } else {
+            self.cfg.guard.low_pct
+        };
+        if self.guard.should_act(snap.free_pct(), eff_low) {
+            let mut gcfg = self.cfg.guard.clone();
+            if heavy_fg {
+                gcfg.top_n = gcfg.top_n.max(self.cfg.guard.fg_top_n);
+            }
+            let tag = if heavy_fg { "GUARD-FG" } else { "GUARD" };
+            let fg_note = if heavy_fg {
+                format!(
+                    " ({} di depan: {} dipakai)",
+                    fg.and_then(|pid| snap.get(pid)).map(|p| p.name.as_str()).unwrap_or("?"),
+                    fmt_bytes(fg_ws)
+                )
+            } else {
+                String::new()
+            };
+            let targets = select_targets(snap, &gcfg, &self.protected, self.self_pid);
             for p in targets {
                 match trim_and_measure(p.pid) {
                     Ok(freed) => {
                         freed_bytes += freed;
                         trimmed_count += 1;
                         actions.push(Action::ok(format!(
-                            "[GUARD] RAM bebas {:.0}% - trim {} (pid {}): membebaskan {}",
+                            "[{tag}] RAM bebas {:.0}%{fg_note} - trim {} (pid {}): membebaskan {}",
                             snap.free_pct(),
                             p.name,
                             p.pid,
@@ -204,7 +233,7 @@ impl Engine {
                         )));
                     }
                     Err(e) => actions.push(Action::fail(format!(
-                        "[GUARD] trim {} (pid {}) gagal: {e}",
+                        "[{tag}] trim {} (pid {}) gagal: {e}",
                         p.name, p.pid
                     ))),
                 }
@@ -336,4 +365,66 @@ fn trim_and_measure(pid: u32) -> Result<u64> {
     win::trim_working_set(pid)?;
     let after = win::query_process(pid).map(|q| q.working_set).unwrap_or(0);
     Ok(before.saturating_sub(after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::process::ProcessInfo;
+    use crate::win::MemStatus;
+
+    fn snap_dengan_fg(fg_ws: u64) -> Snapshot {
+        let gb = 1024 * 1024 * 1024;
+        let mk = |pid: u32, name: &str, ws: u64| ProcessInfo {
+            pid,
+            ppid: 0,
+            threads: 1,
+            name: name.into(),
+            priority: None,
+            affinity_mask: None,
+            working_set: ws,
+            commit: 0,
+            cpu_pct: 0.0,
+        };
+        Snapshot {
+            mem: MemStatus { load_pct: 83, total: 10 * gb, avail: 1_700_000_000 }, // bebas 17%
+            cpu_pct: 5.0,
+            per_core: vec![5.0; 2],
+            processes: vec![
+                mk(100, "EXCEL.EXE", fg_ws), // foreground aplikasi kerja
+                mk(101, "chrome.exe", 2 * gb),
+            ],
+            foreground_pid: Some(100),
+            core_mask: 0xFF,
+        }
+    }
+
+    /// v0.4.0: RAM bebas 17% (di atas pemicu normal 15%) TIDAK memicu
+    /// guard biasa - TAPI memicu saat aplikasi berat di depan karena
+    /// ambang efektifnya 15+5=20%. (Di Linux trim gagal - yang penting
+    /// aksinya muncul dengan tag GUARD-FG, membuktikan ambang aktif.)
+    #[test]
+    fn guard_lebih_peka_saat_fg_berat() {
+        let mut engine = Engine::new(Config::default());
+        let snap = snap_dengan_fg(4 * 1024 * 1024 * 1024); // Excel 4 GB
+        let report = engine.run_cycle(&snap);
+        assert!(
+            report.actions.iter().any(|a| a.text.contains("[GUARD-FG]")),
+            "aksi GUARD-FG harus muncul saat FG berat: {:?}",
+            report.actions.iter().map(|a| a.text.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn guard_normal_tidak_peka_di_17_persen() {
+        let mut engine = Engine::new(Config::default());
+        let snap = snap_dengan_fg(100 * 1024 * 1024); // fg kecil: 100 MB
+        let report = engine.run_cycle(&snap);
+        assert!(
+            !report.actions.iter().any(|a| a.text.contains("[GUARD")),
+            "RAM bebas 17% di atas pemicu 15% - tidak boleh ada aksi guard: {:?}",
+            report.actions.iter().map(|a| a.text.as_str()).collect::<Vec<_>>()
+        );
+    }
 }

@@ -10,6 +10,7 @@ Tidak ada driver. Tidak menyentuh registry. Tidak mematikan proses apa pun. Semu
 |---|---|
 | **DAEMON** (`perfman daemon`) | **Pengoptimal latar belakang.** Jalan tersembunyi tanpa jendela, dengan hak tertinggi (Administrator), dipasang SEKALI lewat `scripts\install-task.bat` lalu otomatis hidup tiap login. Ia yang bekerja: guard RAM, auto-prioritas, affinity. |
 | **MONITOR** (`perfman` / double-click) | **Tampilan pemantau live.** Murni memantau: grafik CPU vs RAM live + CPU/RAM sistem + status daemon (pid, uptime, guard, total RAM yang dibebaskan) + riwayat aksinya. Tidak pernah mengubah apa pun. |
+| **WEB** (`perfman web` / `MULAI-WEB.bat`) | **Dashboard dari HP/iPhone (v0.4.0).** Optimasi + pemantauan dalam satu sesi tanpa jendela: CPU per-core, RAM, disk, suhu, jaringan, proses terberat, grafik 60 menit — dibuka dari browser HP lewat Wi-Fi lokal atau dari mana saja via tunnel Cloudflare, plus notifikasi Telegram. |
 
 Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus; monitor membaca file itu. Jadi Anda bisa membuka/menutup monitor kapan saja tanpa mengganggu optimasi.
 
@@ -25,7 +26,9 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 ## Fitur
 
-- **GRAFIK CPU vs RAM live (baru v0.3.0)** — perekam kondisi sistem bergaya Task Manager: dua garis (CPU cyan, RAM kuning) digambar tiap detik di monitor dengan jendela 2 menit, plus rata-rata & maksimum jendela di judul grafik. Dashboard punya grafik yang sama (jendela 10 menit); tombol `M` menampilkan/menyembunyikannya.
+- **DASHBOARD WEB DARI HP (baru v0.4.0)** — `perfman web --internet` / `MULAI-WEB.bat`: halaman mobile ringan (CPU per-core, RAM, disk, suhu, kecepatan jaringan, 10 proses terberat, grafik CPU vs RAM 60 menit) + optimasi berjalan bersamaan; PIN opsional; tunnel Cloudflare otomatis dikelola (unduh, buat-ulang, segarkan salinan lama); alamat dikirim ke bot Telegram.
+- **GUARD RAM SADAR APLIKASI BERAT (baru v0.4.0)** — saat aplikasi yang sedang dipakai (mis. EXCEL dengan file besar) memakai RAM ≥ 800 MB, guard otomatis lebih peka (pemicu +5%) dan mem-trim lebih banyak proses background — PC tetap responsif justru saat Anda sedang bekerja.
+- **GRAFIK CPU vs RAM live (v0.3.0)** — perekam kondisi sistem bergaya Task Manager: dua garis (CPU cyan, RAM kuning) digambar tiap detik di monitor dengan jendela 2 menit, plus rata-rata & maksimum jendela di judul grafik. Dashboard punya grafik yang sama (jendela 10 menit); tombol `M` menampilkan/menyembunyikannya.
 - **Daemon latar belakang penuh akses** — dipasang Task Scheduler dengan `RunLevel Highest` (Administrator), jendela tersembunyi via launcher VBS, anti dobel, tanpa batas waktu 72 jam, auto-restart bila gagal.
 - **Monitor live** — double-click `perfman.exe` langsung membuka pemantau: grafik CPU vs RAM, CPU/RAM, aplikasi aktif, status daemon, dan aksi terakhir daemon. Tekan `Q` untuk keluar.
 - **SISTEM GUARD RAM** — *watermark* dua arah (pemicu < 15% bebas, pulih > 25%), cooldown, hysteresis, dan daftar proses terlindungi.
@@ -41,7 +44,7 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 1. Buka menu **Releases** repo ini (panel kanan), atau langsung:
    https://github.com/gall54p-web/PERFR/releases
-2. Unduh `perfman-v0.3.0-windows-x64.zip` — hasil build otomatis resmi
+2. Unduh `perfman-v0.4.0-windows-x64.zip` — hasil build otomatis resmi
    GitHub Actions di Windows asli — lalu ekstrak.
 3. Letakkan isinya di folder tetap, misal `C:\Tools\PerfMan\`.
 4. Verifikasi: `certutil -hashfile perfman.exe SHA256` dan cocokkan
@@ -93,6 +96,7 @@ Daemon yang terpasang otomatis menjaga PC tiap 5 detik di latar belakang — tan
 | `perfman rules` | Tampilkan config aktif, aturan, dan daftar terlindungi |
 | `perfman init` | Tulis file config default ke `%APPDATA%\perfman-rs\perfman.toml` (`--stdout` untuk cetak) |
 | `perfman dashboard` | Dashboard TUI interaktif: `T` trim, `B` boost, `C` calm, `G` guard, `M` grafik CPU vs RAM on/off, `1/2/3` urut, `Q` keluar |
+| `perfman web [--port P] [--pin PIN] [--internet] [--no-optimize]` | **Dashboard web untuk HP** + optimasi berjalan bersamaan; `--background` jalan tanpa jendela; `--stop` menghentikan; `--telegram-test` tes notifikasi |
 
 ## Konfigurasi (TOML)
 
@@ -112,6 +116,17 @@ high_pct    = 25      # pulih: RAM bebas > 25% agar guard siap lagi
 top_n       = 6       # trim 6 proses teratas sekali aksi
 cooldown_secs      = 30
 min_working_set_mb = 150
+fg_big_mb     = 800   # aplikasi di depan >= ini = "berat" (mis. Excel besar)
+fg_margin_pct = 5     # guard lebih peka saat aplikasi berat (+5%)
+fg_top_n      = 10    # trim lebih banyak background saat aplikasi berat
+
+[web]
+port = 8000           # port dashboard web
+# pin = "123456"      # PIN pelindung dashboard (opsional)
+
+[telegram]
+token   = ""          # token bot dari @BotFather (kosong = mati)
+chat_id = ""          # angka ID chat tujuan
 
 [affinity]
 enabled    = false
@@ -128,6 +143,17 @@ priority = "high"
 ```
 
 Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"high"` (jangan pakai realtime). Setelah mengubah config, jalankan ulang daemon (Task Scheduler → *PerfMan Daemon* → klik *Run* setelah *End*), atau jalankan ulang program; cek dengan `perfman rules`.
+
+## Dashboard web dari HP (baru di v0.4.0)
+
+Cara termudah: klik ganda **`MULAI-WEB.bat`** — program menyala di latar belakang TANPA jendela; alamat muncul di layar + `alamat_ip.txt` + pesan Telegram. Berhenti: `STOP-WEB.bat` (atau `perfman web --stop`).
+
+- **Satu program, dua tugas**: mesin optimasi (aturan prioritas, boost aplikasi di depan, guard RAM) + server dashboard ringan — semua dalam satu exe Rust, tanpa Python.
+- **Buka dari HP**: di Wi-Fi yang sama → `http://IP-PC:8000`; dari mana saja → `--internet` (tunnel gratis trycloudflare.com; cloudflared diunduh & dijaga otomatis, salinan lebih tua dari 120 hari otomatis disegarkan).
+- **PIN**: `--pin 123456` (atau `pin` di `[web]` config) melindungi API dashboard.
+- **Telegram**: isi `[telegram]` di perfman.toml (token dari @BotFather + chat_id) — alamat dikirim saat program dinyalakan (pesan pertama SEGERA berisi alamat lokal; alamat internet menyusul begitu tunnel siap) dan setiap alamat berubah.
+- **Anti dobel**: bila daemon Task Scheduler sedang jalan, sesi web otomatis hanya memantau.
+- Di Linux/macOS dashboard ini juga berfungsi penuh (data dari /proc & hwmon) — berguna untuk uji/development.
 
 ## Grafik CPU vs RAM (baru di v0.3.0)
 
@@ -194,6 +220,11 @@ Monitor dan dashboard kini punya "pita perekam" kondisi sistem bergaya tab Perfo
 | `src/process.rs` | Sampler proses + perhitungan CPU% (delta `GetProcessTimes`) |
 | `src/config.rs` | Config TOML, default, validasi, `DEFAULT_TOML` |
 | `src/tui.rs` | Dashboard ratatui (mode interaktif penuh) |
+| `src/web.rs` | Mode web: kolektor data + dashboard HTML/JSON dari HP |
+| `src/http.rs` | Server HTTP kecil (std::net) untuk dashboard web |
+| `src/telegram.rs` | Notifikasi alamat ke bot Telegram |
+| `src/tunnel.rs` | Pengelola cloudflared (unduh, watchdog, segarkan) |
+| `src/sensors.rs` | Suhu: LibreHardwareMonitor (Windows) + hwmon (Linux) |
 | `scripts/` | Pasang/copot daemon Task Scheduler + launcher VBS tersembunyi |
 
 Menjalankan test: `cargo test` (logika murni jalan di semua OS — hysteresis guard, parsing config, format byte, mask affinity, format state daemon).

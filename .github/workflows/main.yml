@@ -57,7 +57,7 @@ jobs:
           Copy-Item target/release/perfman.exe perfman.exe -Force
 
           New-Item -ItemType Directory -Force -Path $name | Out-Null
-          Copy-Item perfman.exe, MULAI-SEKARANG.bat, CARA-PAKAI.txt, TROUBLESHOOTING.txt -Destination $name -Force
+          Copy-Item perfman.exe, MULAI-SEKARANG.bat, MULAI-WEB.bat, STOP-WEB.bat, CARA-PAKAI.txt, TROUBLESHOOTING.txt -Destination $name -Force
           Copy-Item perfman.example.toml "$name/perfman.toml" -Force
           New-Item -ItemType Directory -Force -Path "$name/scripts" | Out-Null
           Copy-Item scripts/*.bat, scripts/*.ps1 "$name/scripts" -Force
@@ -67,7 +67,7 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path $src | Out-Null
           Copy-Item -Recurse -Force src, scripts, .github -Destination $src
-          Copy-Item Cargo.toml, Cargo.lock, LICENSE, README.md, CARA-PAKAI.txt, TROUBLESHOOTING.txt, MULAI-SEKARANG.bat, perfman.example.toml, .gitignore -Destination $src -Force
+          Copy-Item Cargo.toml, Cargo.lock, LICENSE, README.md, CARA-PAKAI.txt, TROUBLESHOOTING.txt, MULAI-SEKARANG.bat, MULAI-WEB.bat, STOP-WEB.bat, perfman.example.toml, .gitignore -Destination $src -Force
           Compress-Archive -Path $src -DestinationPath "$src.zip"
 
           Remove-Item SHA256SUMS.txt -ErrorAction SilentlyContinue
@@ -86,10 +86,12 @@ jobs:
           body: |
             Build otomatis resmi oleh GitHub Actions (windows-latest, MSVC).
 
-            Baru di v0.3.0: GRAFIK CPU vs RAM live - perekaman kondisi
-            sistem bergaya Task Manager di monitor (jendela 2 menit) dan
-            dashboard (jendela 10 menit), lengkap rata-rata/maksimum;
-            tombol M menampilkan/menyembunyikan grafik di dashboard.
+            Baru di v0.4.0: DASHBOARD WEB DARI HP/iPHONE (perfman web,
+            MULAI-WEB.bat) - pantau CPU/RAM/disk/suhu/jaringan/proses +
+            grafik 60 menit dari browser HP, dengan atau tanpa internet
+            (tunnel Cloudflare), PIN opsional, notifikasi Telegram; guard
+            RAM kini SADAR aplikasi berat (mis. Excel besar) di depan.
+            v0.3.0: grafik CPU vs RAM live di monitor & dashboard TUI.
 
             Cara pakai: unduh perfman-v${{ env.VERSION }}-windows-x64.zip, ekstrak
             (misal ke C:\Tools\PerfMan), lalu klik ganda MULAI-SEKARANG.bat.

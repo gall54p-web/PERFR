@@ -28,6 +28,8 @@ pub struct ProcessInfo {
 pub struct Snapshot {
     pub mem: MemStatus,
     pub cpu_pct: f32,
+    /// CPU% per core (delta dua sampel), urut core 0..n.
+    pub per_core: Vec<f32>,
     pub processes: Vec<ProcessInfo>,
     pub foreground_pid: Option<u32>,
     pub core_mask: u64,
@@ -74,6 +76,7 @@ impl Snapshot {
 /// CPU% per proses = (delta waktu CPU proses) / (delta total waktu sistem) * 100.
 pub struct Sampler {
     prev_sys: Option<(u64, u64, u64)>, // (idle, kernel, user), satuan 100ns
+    prev_per_core: Option<Vec<(u64, u64)>>, // (idle, total) per core, 100ns
     prev_proc: HashMap<u32, u64>,      // pid -> total (kernel+user), satuan 100ns
 }
 
@@ -81,6 +84,7 @@ impl Sampler {
     pub fn new() -> Self {
         Self {
             prev_sys: None,
+            prev_per_core: None,
             prev_proc: HashMap::new(),
         }
     }
@@ -164,9 +168,30 @@ impl Sampler {
 
         let core_mask = win::system_core_mask().unwrap_or(0);
 
+        // CPU% per core (delta dua sampel; sampel pertama -> 0%)
+        let cur_per_core = win::per_core_times().unwrap_or_default();
+        let per_core: Vec<f32> = match &self.prev_per_core {
+            Some(prev) if cur_per_core.len() == prev.len() => cur_per_core
+                .iter()
+                .zip(prev.iter())
+                .map(|(cur, old)| {
+                    let d_total = cur.1.saturating_sub(old.1);
+                    let d_idle = cur.0.saturating_sub(old.0);
+                    if d_total > 0 {
+                        (((d_total - d_idle) as f32 / d_total as f32) * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect(),
+            _ => vec![0.0; cur_per_core.len()],
+        };
+        self.prev_per_core = Some(cur_per_core);
+
         Ok(Snapshot {
             mem,
             cpu_pct,
+            per_core,
             processes,
             foreground_pid,
             core_mask,

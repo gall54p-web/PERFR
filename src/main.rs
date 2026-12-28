@@ -13,11 +13,16 @@ mod daemon;
 mod engine;
 mod guard;
 mod history;
+mod http;
 mod monitor;
 mod process;
+mod sensors;
 mod state;
+mod telegram;
+mod tunnel;
 mod tui;
 mod util;
+mod web;
 mod win;
 
 use std::path::PathBuf;
@@ -107,6 +112,32 @@ enum Cmd {
     },
     /// Dashboard TUI live: lihat proses + tombol aksi langsung
     Dashboard,
+    /// DASHBOARD WEB dari HP/iPhone + optimasi berjalan bersamaan (v0.4.0).
+    /// Alamat tampil di layar; dari mana saja dengan --internet (tunnel
+    /// Cloudflare); alamat juga dikirim ke Telegram bila diisi.
+    Web {
+        /// Port server (default: dari config [web], 8000)
+        #[arg(long)]
+        port: Option<u16>,
+        /// PIN pelindung dashboard (default: dari config [web])
+        #[arg(long)]
+        pin: Option<String>,
+        /// Bisa dibuka dari mana saja lewat tunnel Cloudflare (trycloudflare.com)
+        #[arg(long)]
+        internet: bool,
+        /// Hanya memantau - jangan menjalankan optimasi di sesi ini
+        #[arg(long)]
+        no_optimize: bool,
+        /// Jalankan tanpa jendela di latar belakang (alamat tetap ditulis)
+        #[arg(long)]
+        background: bool,
+        /// Hentikan dashboard yang berjalan di latar belakang
+        #[arg(long)]
+        stop: bool,
+        /// Kirim pesan percobaan ke Telegram lalu keluar
+        #[arg(long)]
+        telegram_test: bool,
+    },
 }
 
 fn main() {
@@ -170,6 +201,30 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
         Some(Cmd::Rules) => cmd_rules(cfg, cfg_path),
         Some(Cmd::Init { path, stdout }) => cmd_init(path, stdout),
         Some(Cmd::Dashboard) => tui::run(cfg),
+        Some(Cmd::Web {
+            port,
+            pin,
+            internet,
+            no_optimize,
+            background,
+            stop,
+            telegram_test,
+        }) => {
+            let port_final = port.unwrap_or(cfg.web.port);
+            web::run(
+                cfg,
+                web::OpsiWeb {
+                    port: port_final,
+                    pin,
+                    internet,
+                    tanpa_optimasi: no_optimize,
+                    background,
+                    stop,
+                    telegram_test,
+                    config_path: cli.config.clone(),
+                },
+            )
+        }
     }
 }
 

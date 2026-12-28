@@ -1,18 +1,35 @@
-# PerfMan v0.3.0 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.4.0 — Paket Siap Coba (Windows 10/11 64-bit)
 
-Satu file `perfman.exe` (~1 MB) untuk mengatasi lag saat membuka banyak
+Satu file `perfman.exe` (~1-2 MB) untuk mengatasi lag saat membuka banyak
 aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
 sehari-hari. Native Rust, tanpa instalasi, tanpa driver, tanpa registry —
 hanya API resmi Win32 (SetPriorityClass, SetProcessAffinityMask,
 EmptyWorkingSet). Aman dibalik kapan pun.
 
-ARSITEKTUR — dua peran dalam satu exe:
+ARSITEKTUR — tiga peran dalam satu exe:
 - perfman.exe = MONITOR. Double-click membuka tampilan live: GRAFIK
-  CPU vs RAM + CPU/RAM + status daemon + aksinya. Murni memantau,
-  tidak mengubah apa pun.
+  CPU vs RAM + CPU/RAM + status daemon + aksinya. Murni memantau.
 - Daemon = PENGOPTIMAL LATAR BELAKANG. Jalan tersembunyi (tanpa jendela),
   hak penuh Administrator, otomatis tiap login. Dipasang SEKALI lewat
-  scripts\install-task.bat. Tidak ada lagi yang perlu di-klik tiap hari.
+  scripts\install-task.bat.
+- MODE WEB = DASHBOARD DARI HP + optimasi bersamaan. Klik ganda
+  MULAI-WEB.bat: program jalan di latar belakang, pantau dari
+  browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
+  alamat dikirim ke Telegram.
+
+Perubahan v0.3.0 -> v0.4.0:
+- BARU: DASHBOARD WEB DARI HP/iPhone (MULAI-WEB.bat / perfman web):
+  CPU per-core, RAM, disk, suhu, jaringan, proses terberat, grafik
+  60 menit + optimasi berjalan bersamaan; PIN opsional; tunnel
+  Cloudflare dikelola otomatis; notifikasi Telegram.
+- BARU: GUARD RAM SADAR APLIKASI BERAT — saat aplikasi di depan
+  (mis. EXCEL file besar) memakai RAM >= 800 MB, guard lebih peka
+  dan mem-trim lebih banyak background: PC tidak lag justru saat
+  Anda sedang bekerja.
+- Sesi web otomatis hanya memantau bila daemon Task Scheduler sudah
+  jalan (tidak dobel).
+- cloudflared salinan lama (>120 hari) otomatis diganti versi baru.
+- Browser di PC tidak dibuka otomatis (dashboard dipakai dari HP).
 
 Perubahan v0.2.0 -> v0.3.0:
 - BARU: GRAFIK CPU vs RAM live di monitor (jendela 2 menit, satu titik
@@ -75,6 +92,63 @@ perfman.exe status         -> ringkasan sekali jalan CPU/RAM/proses
 Kalau Excel sedang terbuka saat `optimize`, otomatis naik ke *High*,
 background browser turun ke *Below Normal* — rasakan bedanya.
 
+## DASHBOARD WEB DARI HP (baru v0.4.0)
+
+Cara termudah: klik ganda **MULAI-WEB.bat**. Program menyala di latar
+belakang TANPA jendela dan melakukan dua hal sekaligus: optimasi PC
+(guard RAM, prioritas aplikasi di depan, aturan per aplikasi) plus
+menyiapkan dashboard untuk dibuka dari HP.
+
+Yang terlihat di HP (buka alamat yang tercetak di layar / alamat_ip.txt
+/ pesan Telegram):
+
+- CPU total + PER KERNEL, RAM, disk tiap partisi, suhu, kecepatan
+  unduh/unggah, 10 proses terberat
+- GRAFIK CPU vs RAM 60 menit terakhir
+- Aksi pengoptimal terakhir (guard trim dsb.)
+- LIVE badge + banner merah bila koneksi ke PC terputus
+
+Perintah lengkap:
+
+```
+MULAI-WEB.bat                          -> nyalakan di latar belakang
+                                         (alamat tunggu muncul otomatis)
+STOP-WEB.bat                           -> hentikan
+perfman.exe web                         -> mode web di jendela terlihat
+perfman.exe web --internet              -> + alamat trycloudflare.com
+                                         (bisa dibuka dari mana saja;
+                                         cloudflared diunduh otomatis)
+perfman.exe web --pin 123456            -> lindungi dashboard dengan PIN
+perfman.exe web --no-optimize           -> hanya memantau, tanpa optimasi
+```
+
+Bila daemon Task Scheduler sudah terpasang dan sedang jalan, sesi web
+otomatis HANYA MEMANTAU (optimasi tidak dobel).
+
+Pengaturan lanjutan di perfman.toml: [web] port & pin, [telegram]
+token & chat_id.
+
+## Notifikasi Telegram (opsional)
+
+Alamat dashboard dikirim ke bot Telegram Anda saat program web
+dinyalakan dan setiap kali alamat berubah:
+
+1. Di Telegram, cari bot @BotFather -> kirim /newbot -> token dikirim.
+2. Buka chat bot Anda, tekan START (wajib sekali agar bot boleh
+   mengirim ke Anda).
+3. Cari chat_id Anda: di Command Prompt jalankan
+   `perfman.exe telegram-test` beberapa kali tidak membantu mencari
+   ID — gunakan bot @userinfobot: kirim pesan apa saja ke sana, ID
+   Anda terlihat di balasannya.
+4. Tulis token dan chat_id pada bagian [telegram] di perfman.toml
+   (%APPDATA%\perfman-rs\perfman.toml), simpan.
+5. Tes: `perfman.exe web --telegram-test` -> "Terkirim".
+6. MULAI-WEB.bat lagi -> alamat PC masuk ke Telegram.
+
+Keamanan: token adalah kunci bot Anda — jangan pernah mengunggahnya
+ke tempat umum. PerfMan menyimpannya hanya di perfman.toml milik Anda
+(file itu tidak pernah ikut repo/unduhan).
+
 ## Dashboard interaktif (bonus)
 
 ```
@@ -115,6 +189,8 @@ perfman.exe init            -> tulis config default ke %APPDATA%\perfman-rs\perf
 | File | Fungsi |
 |---|---|
 | `perfman.exe` | Program utama — double-click = monitor live |
+| `MULAI-WEB.bat` | Nyalakan dashboard web dari HP + optimasi, di latar belakang |
+| `STOP-WEB.bat` | Hentikan dashboard web |
 | `MULAI-SEKARANG.bat` | Menu interaktif lengkap |
 | `TROUBLESHOOTING.txt` | Panduan lengkap bila ada kendala |
 | `SHA256SUMS.txt` | Sidik jari file untuk verifikasi unduhan |

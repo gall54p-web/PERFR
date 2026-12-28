@@ -1,15 +1,15 @@
 @echo off
 REM =================================================================
-REM PerfMan v0.3.0 - launcher menu (klik ganda file ini).
+REM PerfMan v0.4.0 - launcher menu (klik ganda file ini).
 REM Peran exe: MONITOR. Optimasi dikerjakan DAEMON latar belakang
 REM yang dipasang sekali lewat menu [5] di bawah (butuh Administrator).
 REM =================================================================
 setlocal
 cd /d "%~dp0"
-title PerfMan v0.3.0
+title PerfMan v0.4.0
 
 echo ============================================================
-echo   PerfMan v0.3.0 - Manajer Performa Windows
+echo   PerfMan v0.4.0 - Manajer Performa Windows
 echo   Folder: %~dp0
 echo ============================================================
 echo.
@@ -31,19 +31,23 @@ echo  [4] Dashboard          - Task Manager versi terminal
 echo  [5] Pasang daemon      - optimasi otomatis latar belakang
 echo                           (klik kanan file INI ^> Run as administrator)
 echo  [6] Lepas daemon       - hentikan ^& copot optimasi otomatis
-echo  [7] Keluar
+echo  [7] Dashboard WEB       - pantau dari HP, jalan di latar belakang
+echo  [8] Berhenti WEB        - hentikan dashboard web
+echo  [9] Keluar
 echo.
 echo  Tip: double-click perfman.exe langsung membuka monitor [1].
 echo.
 set "pilihan="
-set /p "pilihan=Pilih menu [1-7]: "
+set /p "pilihan=Pilih menu [1-9]: "
 if "%pilihan%"=="1" goto m_monitor
 if "%pilihan%"=="2" goto m_status
 if "%pilihan%"=="3" goto m_optimize
 if "%pilihan%"=="4" goto m_dashboard
 if "%pilihan%"=="5" goto m_install
 if "%pilihan%"=="6" goto m_uninstall
-if "%pilihan%"=="7" goto m_keluar
+if "%pilihan%"=="7" goto m_web
+if "%pilihan%"=="8" goto m_webstop
+if "%pilihan%"=="9" goto m_keluar
 echo.
 echo Pilihan tidak dikenal, coba lagi.
 echo.
@@ -91,6 +95,20 @@ echo.
 echo Melepas daemon latar belakang...
 echo.
 call "%~dp0scripts\uninstall-task.bat"
+goto menu
+
+:m_web
+echo.
+echo Menyalakan dashboard web di latar belakang (tunggu alamat muncul)...
+echo.
+perfman.exe web --internet --background
+echo.
+pause
+goto menu
+
+:m_webstop
+echo.
+call "%~dp0STOP-WEB.bat"
 goto menu
 
 :m_keluar

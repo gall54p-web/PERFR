@@ -26,6 +26,8 @@ pub struct Config {
     pub foreground: ForegroundCfg,
     pub guard: GuardCfg,
     pub affinity: AffinityCfg,
+    pub web: WebCfg,
+    pub telegram: TelegramCfg,
     pub rules: Vec<Rule>,
 }
 
@@ -37,6 +39,8 @@ impl Default for Config {
             foreground: ForegroundCfg::default(),
             guard: GuardCfg::default(),
             affinity: AffinityCfg::default(),
+            web: WebCfg::default(),
+            telegram: TelegramCfg::default(),
             rules: default_rules(),
         }
     }
@@ -102,6 +106,12 @@ impl ForegroundCfg {
 }
 
 /// SISTEM GUARD RAM (lihat src/guard.rs untuk cara kerjanya).
+///
+/// Tiga bidang `fg_*` (v0.4.0) membuat guard SADAR aplikasi berat:
+/// saat aplikasi di depan (mis. EXCEL dengan file besar) working set-nya
+/// di atas `fg_big_mb`, guard menjadi lebih peka (pemicu low_pct +
+/// `fg_margin_pct`) dan bisa mem-trim lebih banyak proses background
+/// (`fg_top_n`) - supaya PC tidak lag justru saat Anda sedang bekerja.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct GuardCfg {
@@ -111,6 +121,12 @@ pub struct GuardCfg {
     pub top_n: usize,
     pub cooldown_secs: u64,
     pub min_working_set_mb: u64,
+    /// Aplikasi foreground dengan working set >= ini dianggap "berat".
+    pub fg_big_mb: u64,
+    /// Tambahan sensitivitas pemicu (%) saat foreground berat.
+    pub fg_margin_pct: u32,
+    /// Jumlah proses background yang di-trim saat foreground berat.
+    pub fg_top_n: usize,
 }
 
 impl Default for GuardCfg {
@@ -122,6 +138,9 @@ impl Default for GuardCfg {
             top_n: 6,
             cooldown_secs: 30,
             min_working_set_mb: 150,
+            fg_big_mb: 800,
+            fg_margin_pct: 5,
+            fg_top_n: 10,
         }
     }
 }
@@ -149,6 +168,45 @@ impl Default for AffinityCfg {
                 "onedrive.exe".into(),
             ],
         }
+    }
+}
+
+/// Dashboard web (v0.4.0): `perfman web` - pantau + optimasi dari HP.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct WebCfg {
+    /// Port server web (CLI --port menimpa).
+    pub port: u16,
+    /// PIN pelindung dashboard (kosong = tanpa PIN; CLI --pin menimpa).
+    pub pin: Option<String>,
+}
+
+impl Default for WebCfg {
+    fn default() -> Self {
+        Self { port: 8000, pin: None }
+    }
+}
+
+/// Notifikasi Telegram (v0.4.0): alamat web dikirim saat program
+/// dinyalakan dan saat berubah (token & chat_id milik Anda sendiri).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TelegramCfg {
+    /// Token bot dari @BotFather (kosong = notifikasi mati).
+    pub token: String,
+    /// ID chat tujuan (kosong = notifikasi mati).
+    pub chat_id: String,
+}
+
+impl Default for TelegramCfg {
+    fn default() -> Self {
+        Self { token: String::new(), chat_id: String::new() }
+    }
+}
+
+impl TelegramCfg {
+    pub fn is_on(&self) -> bool {
+        !self.token.trim().is_empty() && !self.chat_id.trim().is_empty()
     }
 }
 
@@ -338,6 +396,14 @@ top_n       = 6        # jumlah proses teratas yang di-trim sekali aksi
 cooldown_secs      = 30      # jeda minimal antar aksi guard (detik)
 min_working_set_mb = 150     # proses yang RAM-nya di bawah ini tidak dianggap
 
+# Mode APLIKASI BERAT DI DEPAN (mis. Excel file besar): saat aplikasi
+# aktif memakai RAM >= fg_big_mb, guard jadi lebih peka (pemicu
+# low_pct + fg_margin_pct) dan mem-trim lebih banyak background
+# (fg_top_n) - PC tetap responsif justru saat Anda bekerja.
+fg_big_mb     = 800    # ambang "aplikasi berat" di depan (MB working set)
+fg_margin_pct = 5      # sensitivitas tambahan saat aplikasi berat (%)
+fg_top_n      = 10     # jumlah proses background yang di-trim saat itu
+
 [affinity]
 # Kunci proses background tertentu ke N core TERAKHIR,
 # agar aplikasi utama (Excel dsb.) bebas memakai core terdepan.
@@ -345,6 +411,27 @@ min_working_set_mb = 150     # proses yang RAM-nya di bawah ini tidak dianggap
 enabled    = false
 last_cores = 2
 targets = ["chrome.exe", "msedge.exe", "firefox.exe", "teams.exe", "discord.exe", "onedrive.exe"]
+
+# ---------------------------------------------------------------------
+# DASHBOARD WEB (v0.4.0) - pantau PC dari HP/iPhone.
+# Jalankan:  perfman web            (mode web: optimasi + dashboard)
+#            perfman web --internet  (+ alamat trycloudflare.com dari mana saja)
+# ---------------------------------------------------------------------
+
+[web]
+port = 8000            # port dashboard (CLI --port menimpa)
+# pin = "123456"       # PIN pelindung; biarkan komentar = tanpa PIN
+
+# ---------------------------------------------------------------------
+# NOTIFIKASI TELEGRAM (opsional): alamat dashboard dikirim saat program
+# dinyalakan dan saat alamatnya berubah. token dari @BotFather,
+# chat_id = angka ID Anda (cara mencarinya di CARA-PAKAI.txt).
+# JANGAN pernah mengunggah token ke tempat umum.
+# ---------------------------------------------------------------------
+
+[telegram]
+token   = ""
+chat_id = ""
 
 # ---------------------------------------------------------------------
 # Aturan prioritas per nama proses (nama exe, tidak case-sensitive).
