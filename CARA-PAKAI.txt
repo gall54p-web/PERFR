@@ -1,4 +1,4 @@
-# PerfMan v0.2.0 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.3.0 — Paket Siap Coba (Windows 10/11 64-bit)
 
 Satu file `perfman.exe` (~1 MB) untuk mengatasi lag saat membuka banyak
 aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
@@ -6,12 +6,22 @@ sehari-hari. Native Rust, tanpa instalasi, tanpa driver, tanpa registry —
 hanya API resmi Win32 (SetPriorityClass, SetProcessAffinityMask,
 EmptyWorkingSet). Aman dibalik kapan pun.
 
-ARSITEKTUR BARU di v0.2.0 — dua peran dalam satu exe:
-- perfman.exe = MONITOR. Double-click membuka tampilan live CPU/RAM +
-  status daemon + aksinya. Murni memantau, tidak mengubah apa pun.
+ARSITEKTUR — dua peran dalam satu exe:
+- perfman.exe = MONITOR. Double-click membuka tampilan live: GRAFIK
+  CPU vs RAM + CPU/RAM + status daemon + aksinya. Murni memantau,
+  tidak mengubah apa pun.
 - Daemon = PENGOPTIMAL LATAR BELAKANG. Jalan tersembunyi (tanpa jendela),
   hak penuh Administrator, otomatis tiap login. Dipasang SEKALI lewat
   scripts\install-task.bat. Tidak ada lagi yang perlu di-klik tiap hari.
+
+Perubahan v0.2.0 -> v0.3.0:
+- BARU: GRAFIK CPU vs RAM live di monitor (jendela 2 menit, satu titik
+  tiap detik) dan dashboard (jendela 10 menit) — dua garis (CPU cyan,
+  RAM kuning) bergaya Task Manager + rata-rata & maksimum jendela.
+- Tombol M di dashboard menampilkan/menyembunyikan grafik.
+- CPU% kini valid sejak layar pertama dibuka (sampling awal dua tahap).
+- Versi release CI kini diambil otomatis dari Cargo.toml (sebelumnya
+  masih tertulis 0.1.1 di workflow).
 
 Perubahan v0.1.1 -> v0.2.0:
 - Double-click perfman.exe kini membuka MONITOR LIVE (bukan status
@@ -39,6 +49,9 @@ Tanpa admin daemon tetap jalan, tapi sebagian proses dilewati.
 Monitor live terbuka. Yang terlihat:
 
 - SISTEM  : CPU%, RAM% terpakai, aplikasi yang sedang aktif.
+- GRAFIK  : grafik CPU (cyan) vs RAM (kuning) live — perekaman
+            jendela 2 menit terakhir, satu titik tiap detik, plus
+            rata-rata & maksimum di judul grafik.
 - DAEMON  : STATUS JALAN/BELUM TERPASANG, pid, uptime, jumlah siklus,
             status GUARD RAM, total RAM yang sudah dibebaskan.
 - AKSI    : daftar aksi terakhir daemon (mis. "[GUARD] RAM bebas 12% -
@@ -68,9 +81,10 @@ background browser turun ke *Below Normal* — rasakan bedanya.
 perfman.exe dashboard
 ```
 
-Tampilan ala Task Manager di terminal: gauge CPU/RAM, tabel proses live,
-plus tombol aksi. `T`=trim RAM sekarang, `B`=boost, `C`=calm, `G`=guard
-sekali, `1/2/3`=ubah urutan tabel, `H`=bantuan, `Q`=keluar.
+Tampilan ala Task Manager di terminal: gauge CPU/RAM, grafik CPU vs RAM
+(jendela 10 menit), tabel proses live, plus tombol aksi. `T`=trim RAM
+sekarang, `B`=boost, `C`=calm, `G`=guard sekali, `M`=grafik on/off,
+`1/2/3`=ubah urutan tabel, `H`=bantuan, `Q`=keluar.
 (Catatan: dashboard ini juga menjalankan optimasi; monitor tidak.)
 
 ## Perintah lain yang berguna

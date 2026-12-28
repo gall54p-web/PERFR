@@ -6,6 +6,11 @@
 //! mengubah prioritas/affinity/RAM proses apa pun - supaya membuka layar ini
 //! tidak pernah menambah beban PC yang sedang sibuk.
 //!
+//! Sejak v0.3.0 monitor juga menggambar GRAFIK CPU vs RAM live: setiap
+//! detik kondisi CPU%/RAM% dicatat ke `history` (jendela 2 menit) lalu
+//! digambar sebagai dua garis - CPU (cyan) dan RAM (kuning) - lengkap
+//! dengan rata-rata/maksimum jendela, bergaya Task Manager.
+//!
 //! Tombol: Q / Esc / Ctrl+C = keluar. Refresh tiap 1 detik.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,10 +23,14 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
+use crate::history::{render_chart, History, Sample};
 use crate::process::{Sampler, Snapshot};
 use crate::state::{self, DaemonState};
 use crate::util::fmt_bytes;
 use crate::win;
+
+/// Berapa sampel yang direkam untuk grafik (1 sampel / detik -> 2 menit).
+const MONITOR_WINDOW: usize = 120;
 
 /// Dianggap "lambat merespons" bila siklus terakhir daemon lebih tua dari
 /// (3 x interval + 15) detik - beri kelonggaran saat sistem sedang berat.
@@ -39,12 +48,20 @@ pub fn run() -> Result<()> {
 
 fn event_loop(terminal: &mut DefaultTerminal) -> Result<()> {
     let mut sampler = Sampler::new();
+    // Dua sampel awal (jeda singkat) supaya CPU% valid sejak layar pertama
+    // kali digambar - CPU% dihitung dari delta dua sampel (src/process.rs).
+    let _ = sampler.refresh()?;
+    std::thread::sleep(Duration::from_millis(300));
     let mut snap = sampler.refresh()?;
+
     let elevated = win::is_elevated();
-    let mut ticks: u32 = 0;
+    let mut hist = History::new(MONITOR_WINDOW);
 
     loop {
-        terminal.draw(|f| render(f, &snap, elevated, ticks))?;
+        // catat sampel untuk GRAFIK CPU vs RAM sebelum menggambar
+        hist.push(Sample::new(snap.cpu_pct, snap.used_pct()));
+
+        terminal.draw(|f| render(f, &snap, &hist, elevated))?;
 
         // tunggu maksimal 1 detik; keluar bila Q / Esc / Ctrl+C
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -62,7 +79,6 @@ fn event_loop(terminal: &mut DefaultTerminal) -> Result<()> {
             }
         }
         snap = sampler.refresh()?;
-        ticks = ticks.saturating_add(1);
     }
 }
 
@@ -80,34 +96,32 @@ fn is_quit(k: &KeyEvent) -> bool {
 // render
 // ------------------------------------------------------------------
 
-fn render(f: &mut Frame, snap: &Snapshot, elevated: bool, ticks: u32) {
+fn render(f: &mut Frame, snap: &Snapshot, hist: &History, elevated: bool) {
     let st = state::load_latest();
     let area = f.area();
     let chunks = Layout::vertical([
-        Constraint::Length(6),
-        Constraint::Length(9),
-        Constraint::Min(7),
-        Constraint::Length(2),
+        Constraint::Length(5), // sistem (3 baris teks)
+        Constraint::Min(6),    // GRAFIK CPU vs RAM (sisa ruang)
+        Constraint::Length(9),  // status daemon
+        Constraint::Length(5),  // aksi terakhir
+        Constraint::Length(1),  // footer
     ])
     .split(area);
 
-    render_sistem(f, chunks[0], snap, elevated, ticks);
-    render_daemon(f, chunks[1], &st);
-    render_aksi(f, chunks[2], &st);
-    render_footer(f, chunks[3]);
+    render_sistem(f, chunks[0], snap, elevated);
+    render_chart(f, chunks[1], hist, 1); // monitor: 1 titik per detik
+    render_daemon(f, chunks[2], &st);
+    render_aksi(f, chunks[3], &st);
+    render_footer(f, chunks[4]);
 }
 
-fn render_sistem(f: &mut Frame, area: Rect, snap: &Snapshot, elevated: bool, ticks: u32) {
+fn render_sistem(f: &mut Frame, area: Rect, snap: &Snapshot, elevated: bool) {
     let block = Block::bordered()
         .title(format!(" PerfMan v{} - MONITOR LIVE ", env!("CARGO_PKG_VERSION")));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
-    let cpu = if ticks == 0 {
-        "-".to_string()
-    } else {
-        format!("{:.0}%", snap.cpu_pct)
-    };
+    let cpu = format!("{:.0}%", snap.cpu_pct);
     let fg = snap
         .foreground_pid
         .and_then(|pid| snap.get(pid))
@@ -265,7 +279,7 @@ fn render_aksi(f: &mut Frame, area: Rect, st: &Option<DaemonState>) {
 }
 
 fn render_footer(f: &mut Frame, area: Rect) {
-    let hint = " Q: keluar   |   dashboard penuh: perfman dashboard   |   optimasi manual: perfman optimize ";
+    let hint = " Q: keluar  |  grafik: CPU (cyan) vs RAM (kuning)  |  dashboard penuh: perfman dashboard ";
     f.render_widget(Paragraph::new(hint), area);
 }
 
@@ -316,6 +330,10 @@ fn fmt_ago(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::ProcessInfo;
+    use crate::win::MemStatus;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
 
     #[test]
     fn uptime_fmt() {
@@ -360,4 +378,53 @@ mod tests {
             ..mk(' ', KeyModifiers::NONE)
         }));
     }
+
+    fn fake_snap() -> Snapshot {
+        let gb = 1024 * 1024 * 1024;
+        Snapshot {
+            mem: MemStatus { load_pct: 60, total: 16 * gb, avail: 6 * gb },
+            cpu_pct: 23.5,
+            processes: vec![ProcessInfo {
+                pid: 1,
+                ppid: 0,
+                threads: 1,
+                name: "EXCEL.EXE".into(),
+                priority: None,
+                affinity_mask: None,
+                working_set: 4 * gb,
+                commit: 0,
+                cpu_pct: 5.0,
+            }],
+            foreground_pid: Some(1),
+            core_mask: 0xFF,
+        }
+    }
+
+    fn fake_hist() -> History {
+        let mut h = History::new(MONITOR_WINDOW);
+        for i in 0..MONITOR_WINDOW {
+            h.push(Sample::new((i % 40) as f32, 55.0 + (i % 10) as f32));
+        }
+        h
+    }
+
+    /// Seluruh layar monitor (termasuk grafik) harus tergambar tanpa panic
+    /// dan panel GRAFIK benar-benar hadir di buffer.
+    #[test]
+    fn render_monitor_lengkap_tanpa_panic() {
+        let mut t = Terminal::new(TestBackend::new(110, 30)).unwrap();
+        t.draw(|f| render(f, &fake_snap(), &fake_hist(), true))
+            .unwrap();
+        let content: String = t
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol().to_string())
+            .collect();
+        assert!(content.contains("MONITOR LIVE"));
+        assert!(content.contains("GRAFIK CPU vs RAM"));
+        assert!(content.contains("PENGOPTIMAL"));
+    }
+
 }

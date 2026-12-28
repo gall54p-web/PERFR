@@ -9,9 +9,6 @@ on:
 permissions:
   contents: write
 
-env:
-  VERSION: "0.1.1"
-
 jobs:
   build-windows-release:
     name: Build, test & release (windows-latest)
@@ -19,6 +16,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Versi release diambil otomatis dari Cargo.toml ([package].version),
+      # bukan di-hardcode, supaya tag/nama file release selalu sinkron
+      # dengan versi program.
+      - name: Ambil versi dari Cargo.toml
+        shell: pwsh
+        run: |
+          $m = Get-Content Cargo.toml |
+            Select-String -Pattern '^version\s*=\s*"([^"]+)"' |
+            Select-Object -First 1
+          $v = $m.Matches[0].Groups[1].Value
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Versi release: $v"
 
       - name: Pasang toolchain Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -76,7 +86,12 @@ jobs:
           body: |
             Build otomatis resmi oleh GitHub Actions (windows-latest, MSVC).
 
-            Cara pakai: unduh perfman-v0.1.1-windows-x64.zip, ekstrak
+            Baru di v0.3.0: GRAFIK CPU vs RAM live - perekaman kondisi
+            sistem bergaya Task Manager di monitor (jendela 2 menit) dan
+            dashboard (jendela 10 menit), lengkap rata-rata/maksimum;
+            tombol M menampilkan/menyembunyikan grafik di dashboard.
+
+            Cara pakai: unduh perfman-v${{ env.VERSION }}-windows-x64.zip, ekstrak
             (misal ke C:\Tools\PerfMan), lalu klik ganda MULAI-SEKARANG.bat.
             Bila SmartScreen muncul: More info lalu Run anyway (penjelasan
             lengkap ada di TROUBLESHOOTING.txt di dalam paket).
@@ -84,8 +99,8 @@ jobs:
             Perintah: status, optimize, watch, trim, boost, calm, rules,
             init, dashboard.
           files: |
-            perfman-v0.1.1-windows-x64.zip
-            perfman-rs-v0.1.1-source.zip
+            perfman-v${{ env.VERSION }}-windows-x64.zip
+            perfman-rs-v${{ env.VERSION }}-source.zip
             perfman.exe
             SHA256SUMS.txt
 

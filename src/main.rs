@@ -12,6 +12,7 @@ mod config;
 mod daemon;
 mod engine;
 mod guard;
+mod history;
 mod monitor;
 mod process;
 mod state;

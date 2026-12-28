@@ -4,12 +4,12 @@
 
 Tidak ada driver. Tidak menyentuh registry. Tidak mematikan proses apa pun. Semuanya memakai API resmi Win32: `SetPriorityClass`, `SetProcessAffinityMask`, dan `EmptyWorkingSet` — teknik yang sama dengan Task Manager / Sysinternals, bukan "RAM booster" mitos.
 
-## Arsitektur v0.2.0: satu exe, dua peran
+## Arsitektur: satu exe, dua peran
 
 | Peran | Apa yang dilakukan |
 |---|---|
 | **DAEMON** (`perfman daemon`) | **Pengoptimal latar belakang.** Jalan tersembunyi tanpa jendela, dengan hak tertinggi (Administrator), dipasang SEKALI lewat `scripts\install-task.bat` lalu otomatis hidup tiap login. Ia yang bekerja: guard RAM, auto-prioritas, affinity. |
-| **MONITOR** (`perfman` / double-click) | **Tampilan pemantau live.** Murni memantau: CPU/RAM sistem + status daemon (pid, uptime, guard, total RAM yang dibebaskan) + riwayat aksinya. Tidak pernah mengubah apa pun. |
+| **MONITOR** (`perfman` / double-click) | **Tampilan pemantau live.** Murni memantau: grafik CPU vs RAM live + CPU/RAM sistem + status daemon (pid, uptime, guard, total RAM yang dibebaskan) + riwayat aksinya. Tidak pernah mengubah apa pun. |
 
 Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus; monitor membaca file itu. Jadi Anda bisa membuka/menutup monitor kapan saja tanpa mengganggu optimasi.
 
@@ -25,8 +25,9 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 ## Fitur
 
+- **GRAFIK CPU vs RAM live (baru v0.3.0)** — perekam kondisi sistem bergaya Task Manager: dua garis (CPU cyan, RAM kuning) digambar tiap detik di monitor dengan jendela 2 menit, plus rata-rata & maksimum jendela di judul grafik. Dashboard punya grafik yang sama (jendela 10 menit); tombol `M` menampilkan/menyembunyikannya.
 - **Daemon latar belakang penuh akses** — dipasang Task Scheduler dengan `RunLevel Highest` (Administrator), jendela tersembunyi via launcher VBS, anti dobel, tanpa batas waktu 72 jam, auto-restart bila gagal.
-- **Monitor live** — double-click `perfman.exe` langsung membuka pemantau: CPU/RAM, aplikasi aktif, status daemon, dan aksi terakhir daemon. Tekan `Q` untuk keluar.
+- **Monitor live** — double-click `perfman.exe` langsung membuka pemantau: grafik CPU vs RAM, CPU/RAM, aplikasi aktif, status daemon, dan aksi terakhir daemon. Tekan `Q` untuk keluar.
 - **SISTEM GUARD RAM** — *watermark* dua arah (pemicu < 15% bebas, pulih > 25%), cooldown, hysteresis, dan daftar proses terlindungi.
 - **Auto-prioritas proses** — aplikasi yang sedang di depan otomatis di-boost; saat fokus pindah, aplikasi sebelumnya dikembalikan ke prioritas aturannya. Excel selalu dijaga *High* lewat aturan default.
 - **CPU affinity untuk background** — kunci browser/chat/OneDrive ke N core terakhir (opsional, default nonaktif).
@@ -40,7 +41,7 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 1. Buka menu **Releases** repo ini (panel kanan), atau langsung:
    https://github.com/gall54p-web/PERFR/releases
-2. Unduh `perfman-v0.2.0-windows-x64.zip` — hasil build otomatis resmi
+2. Unduh `perfman-v0.3.0-windows-x64.zip` — hasil build otomatis resmi
    GitHub Actions di Windows asli — lalu ekstrak.
 3. Letakkan isinya di folder tetap, misal `C:\Tools\PerfMan\`.
 4. Verifikasi: `certutil -hashfile perfman.exe SHA256` dan cocokkan
@@ -81,7 +82,7 @@ Daemon yang terpasang otomatis menjaga PC tiap 5 detik di latar belakang — tan
 
 | Perintah | Fungsi |
 |---|---|
-| `perfman` / `perfman monitor` | **MONITOR live** (default saat double-click): CPU/RAM + status + riwayat aksi daemon. `Q` keluar |
+| `perfman` / `perfman monitor` | **MONITOR live** (default saat double-click): grafik CPU vs RAM + CPU/RAM + status + riwayat aksi daemon. `Q` keluar |
 | `perfman daemon [-i detik]` | **Pengoptimal latar belakang** — biasanya dipasang lewat `install-task.bat`, bukan dijalankan manual |
 | `perfman status` | Ringkasan sekali jalan: CPU/RAM + 15 proses teratas berdasarkan RAM |
 | `perfman optimize` | Satu siklus penuh manual: aturan + boost foreground + affinity + guard. Tambah `--force` untuk paksa trim |
@@ -91,7 +92,7 @@ Daemon yang terpasang otomatis menjaga PC tiap 5 detik di latar belakang — tan
 | `perfman calm <pid\|nama>` | Turunkan ke *Below Normal* + trim memorinya — mis. `perfman calm chrome` |
 | `perfman rules` | Tampilkan config aktif, aturan, dan daftar terlindungi |
 | `perfman init` | Tulis file config default ke `%APPDATA%\perfman-rs\perfman.toml` (`--stdout` untuk cetak) |
-| `perfman dashboard` | Dashboard TUI interaktif: `T` trim, `B` boost, `C` calm, `G` guard, `1/2/3` urut, `Q` keluar |
+| `perfman dashboard` | Dashboard TUI interaktif: `T` trim, `B` boost, `C` calm, `G` guard, `M` grafik CPU vs RAM on/off, `1/2/3` urut, `Q` keluar |
 
 ## Konfigurasi (TOML)
 
@@ -127,6 +128,20 @@ priority = "high"
 ```
 
 Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"high"` (jangan pakai realtime). Setelah mengubah config, jalankan ulang daemon (Task Scheduler → *PerfMan Daemon* → klik *Run* setelah *End*), atau jalankan ulang program; cek dengan `perfman rules`.
+
+## Grafik CPU vs RAM (baru di v0.3.0)
+
+Monitor dan dashboard kini punya "pita perekam" kondisi sistem bergaya tab Performance di Task Manager:
+
+| Layar | Titik dicatat | Jendela grafik |
+|---|---|---|
+| **Monitor** (double-click) | tiap 1 detik | 120 titik = **2 menit** |
+| **Dashboard** | tiap siklus (default 5 detik) | 120 titik = **10 menit** |
+
+- Dua garis dalam satu sumbu 0–100%: **CPU (cyan)** dan **RAM terpakai (kuning)**; titik terbaru selalu di tepi kanan, jendela bergeser mulus.
+- Judul grafik menampilkan statistik jendela: rata-rata & maksimum CPU dan RAM.
+- Tombol `M` di dashboard menampilkan/menyembunyikan grafik bila ingin tabel proses lebih lapang.
+- Implementasinya di `src/history.rs`: ring buffer murni + renderer chart yang dipakai bersama kedua layar, lengkap dengan unit test (termasuk test render) yang bisa dijalankan di semua OS.
 
 ## Cara kerja daemon latar belakang
 
@@ -169,7 +184,8 @@ Pilihan prioritas: `"idle"`, `"below_normal"`, `"normal"`, `"above_normal"`, `"h
 | Path | Isi |
 |---|---|
 | `src/daemon.rs` | Pengoptimal latar belakang: loop siklus, kunci anti-dobel, penulis state |
-| `src/monitor.rs` | Monitor live (ratatui): baca `daemon.state`, tampilkan status |
+| `src/monitor.rs` | Monitor live (ratatui): grafik CPU vs RAM + baca `daemon.state`, tampilkan status |
+| `src/history.rs` | Perekam deret waktu CPU/RAM (ring buffer) + renderer grafik untuk monitor & dashboard |
 | `src/state.rs` | Format file `daemon.state` (jembatan daemon→monitor) + parser |
 | `src/win/native.rs` | Semua pemanggilan Win32 (`windows` crate 0.59), `#[cfg(windows)]` |
 | `src/win/fallback.rs` | Stub rapi untuk platform lain (build/test lintas OS) |

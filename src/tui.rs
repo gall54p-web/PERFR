@@ -3,6 +3,10 @@
 //! Dashboard ini bukan sekadar tampilan: setiap interval siklus ia menjalankan
 //! engine penuh (aturan, boost foreground, affinity, guard RAM) - jadi tugas
 //! `perfman watch` bisa langsung dipantau sambil menekan tombol aksi.
+//!
+//! Sejak v0.3.0 dashboard juga menggambar GRAFIK CPU vs RAM (module `history`)
+//! di bawah header - perekaman jendela 120 titik per siklus; tombol `M`
+//! menampilkan/menyembunyikannya bila ingin tabel proses lebih lapang.
 
 use std::time::{Duration, Instant};
 
@@ -16,9 +20,14 @@ use ratatui::{DefaultTerminal, Frame};
 
 use crate::config::Config;
 use crate::engine::{Action, Engine};
+use crate::history::{render_chart, History, Sample};
 use crate::process::{ProcessInfo, Sampler, Snapshot};
 use crate::util::{fmt_bytes, Priority};
 use crate::win;
+
+/// Berapa titik yang direkam untuk grafik dashboard
+/// (default interval 5 detik -> jendela 10 menit).
+const DASH_WINDOW: usize = 120;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SortMode {
@@ -42,9 +51,11 @@ struct App {
     sampler: Sampler,
     snap: Snapshot,
     rows: Vec<ProcessInfo>, // snapshot terakhir, terurut sesuai mode sort
+    hist: History, // perekam CPU/RAM untuk grafik
     state: TableState,
     sort: SortMode,
     log: Vec<String>,
+    show_chart: bool,
     show_help: bool,
     elevated: bool,
     cycle: u64,
@@ -64,6 +75,10 @@ pub fn run(cfg: Config) -> Result<()> {
 impl App {
     fn new(cfg: Config) -> Result<Self> {
         let mut sampler = Sampler::new();
+        // Dua sampel awal (jeda singkat) supaya CPU% valid sejak siklus
+        // pertama - CPU% dihitung dari delta dua sampel (src/process.rs).
+        let _ = sampler.refresh()?;
+        std::thread::sleep(Duration::from_millis(300));
         let snap = sampler.refresh()?;
         let engine = Engine::new(cfg);
         let elevated = win::is_elevated();
@@ -72,9 +87,11 @@ impl App {
             sampler,
             snap,
             rows: Vec::new(),
+            hist: History::new(DASH_WINDOW),
             state: TableState::default(),
             sort: SortMode::Ram,
             log: Vec::new(),
+            show_chart: true,
             show_help: false,
             elevated,
             cycle: 0,
@@ -83,6 +100,7 @@ impl App {
         app.resort();
         app.state.select(Some(0));
         app.log.push("Dashboard siap. Tekan H untuk bantuan.".into());
+        app.log.push("Grafik CPU vs RAM: CPU=cyan, RAM=kuning (M untuk sembunyikan).".into());
         Ok(app)
     }
 
@@ -106,10 +124,11 @@ impl App {
         Ok(())
     }
 
-    /// Satu siklus: sampling -> engine -> perbarui tampilan.
+    /// Satu siklus: sampling -> catat grafik -> engine -> perbarui tampilan.
     fn refresh_tick(&mut self) -> Result<()> {
         self.cycle += 1;
         let snap = self.sampler.refresh()?;
+        self.hist.push(Sample::new(snap.cpu_pct, snap.used_pct()));
         let report = self.engine.run_cycle(&snap);
         self.snap = snap;
         self.resort();
@@ -188,6 +207,9 @@ impl App {
                 self.sort = SortMode::Name;
                 self.resort();
             }
+            KeyCode::Char('m') | KeyCode::Char('M') => {
+                self.show_chart = !self.show_chart;
+            }
             KeyCode::Char('t') => self.act_on_selected(|app, pid| {
                 app.engine.trim_one(&app.snap, pid)
             }),
@@ -243,8 +265,10 @@ impl App {
 
     fn render(&mut self, f: &mut Frame) {
         let area = f.area();
+        let chart_h: u16 = if self.show_chart { 9 } else { 0 };
         let chunks = Layout::vertical([
             Constraint::Length(4),
+            Constraint::Length(chart_h), // grafik CPU vs RAM (0 = disembunyikan)
             Constraint::Min(8),
             Constraint::Length(7),
             Constraint::Length(2),
@@ -252,9 +276,12 @@ impl App {
         .split(area);
 
         self.render_header(f, chunks[0]);
-        self.render_table(f, chunks[1]);
-        self.render_log(f, chunks[2]);
-        self.render_footer(f, chunks[3]);
+        if self.show_chart {
+            render_chart(f, chunks[1], &self.hist, self.engine.cfg.interval_secs.max(1));
+        }
+        self.render_table(f, chunks[2]);
+        self.render_log(f, chunks[3]);
+        self.render_footer(f, chunks[4]);
         if self.show_help {
             self.render_help(f, area);
         }
@@ -379,7 +406,7 @@ impl App {
 
     fn render_footer(&self, f: &mut Frame, area: Rect) {
         let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(area);
-        let keys = " T:trim  B:boost  C:calm  G:guard  1/2/3:urut  H:bantuan  Q:keluar";
+        let keys = " T:trim  B:boost  C:calm  G:guard  M:grafik  1/2/3:urut  H:bantuan  Q:keluar";
         f.render_widget(
             Paragraph::new(Span::styled(keys, Style::new().fg(Color::Cyan))),
             rows[0],
@@ -411,6 +438,7 @@ impl App {
             Line::from("  B                : boost proses terpilih ke High"),
             Line::from("  C                : calm proses terpilih (Below Normal + trim)"),
             Line::from("  G                : jalankan guard RAM sekarang (top-N terbesar)"),
+            Line::from("  M                : tampil/sembunyikan grafik CPU vs RAM"),
             Line::from("  1 / 2 / 3        : urut berdasar RAM / CPU / nama"),
             Line::from("  Ctrl+C, Q, Esc   : keluar"),
             Line::from(""),
