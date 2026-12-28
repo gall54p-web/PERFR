@@ -1,0 +1,6 @@
+# Link CRT secara statis untuk target Windows MSVC, sehingga perfman.exe
+# TIDAK bergantung pada VCRUNTIME140.dll / api-ms-win-crt-*.dll yang
+# tidak selalu terpasang di Windows 10.
+# (v0.4.1: sebelumnya exe gagal jalan di PC tanpa VC++ Redistributable.)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

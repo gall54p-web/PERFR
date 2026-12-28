@@ -60,7 +60,7 @@ jobs:
           Copy-Item perfman.exe, MULAI-SEKARANG.bat, MULAI-WEB.bat, STOP-WEB.bat, CARA-PAKAI.txt, TROUBLESHOOTING.txt -Destination $name -Force
           Copy-Item perfman.example.toml "$name/perfman.toml" -Force
           New-Item -ItemType Directory -Force -Path "$name/scripts" | Out-Null
-          Copy-Item scripts/*.bat, scripts/*.ps1 "$name/scripts" -Force
+          Copy-Item scripts/*.bat, scripts/*.ps1, scripts/*.vbs "$name/scripts" -Force
           $shaExe = (Get-FileHash perfman.exe -Algorithm SHA256).Hash.ToLower()
           "$shaExe  perfman.exe" | Set-Content "$name/SHA256SUMS.txt"
           Compress-Archive -Path $name -DestinationPath "$name.zip"

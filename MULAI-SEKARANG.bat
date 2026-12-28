@@ -1,15 +1,15 @@
 @echo off
 REM =================================================================
-REM PerfMan v0.4.0 - launcher menu (klik ganda file ini).
+REM PerfMan v0.4.1 - launcher menu (klik ganda file ini).
 REM Peran exe: MONITOR. Optimasi dikerjakan DAEMON latar belakang
 REM yang dipasang sekali lewat menu [5] di bawah (butuh Administrator).
 REM =================================================================
 setlocal
 cd /d "%~dp0"
-title PerfMan v0.4.0
+title PerfMan v0.4.1
 
 echo ============================================================
-echo   PerfMan v0.4.0 - Manajer Performa Windows
+echo   PerfMan v0.4.1 - Manajer Performa Windows
 echo   Folder: %~dp0
 echo ============================================================
 echo.
@@ -118,7 +118,10 @@ exit /b 0
 :gagal
 echo.
 echo [GAGAL] Windows tidak bisa menjalankan perfman.exe.
+echo        (kode keluar: %errorlevel%)
 echo.
+echo  Coba dulu: klik kanan perfman.exe - Properties - centang
+echo  "Unblock" bila ada, lalu jalankan bat ini lagi.
 echo         Penyebab paling umum dan solusinya ada di
 echo         TROUBLESHOOTING.txt (folder ini). Ringkasan:
 echo.

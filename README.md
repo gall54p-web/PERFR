@@ -44,7 +44,7 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 1. Buka menu **Releases** repo ini (panel kanan), atau langsung:
    https://github.com/gall54p-web/PERFR/releases
-2. Unduh `perfman-v0.4.0-windows-x64.zip` — hasil build otomatis resmi
+2. Unduh `perfman-v0.4.1-windows-x64.zip` — hasil build otomatis resmi
    GitHub Actions di Windows asli — lalu ekstrak.
 3. Letakkan isinya di folder tetap, misal `C:\Tools\PerfMan\`.
 4. Verifikasi: `certutil -hashfile perfman.exe SHA256` dan cocokkan

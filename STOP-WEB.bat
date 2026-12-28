@@ -1,5 +1,5 @@
 @echo off
-REM PerfMan v0.4.0 - hentikan dashboard web + optimasi sesi web.
+REM PerfMan v0.4.1 - hentikan dashboard web + optimasi sesi web.
 setlocal
 cd /d "%~dp0"
 title PerfMan - hentikan dashboard web

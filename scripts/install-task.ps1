@@ -1,5 +1,5 @@
 # =====================================================================
-# PerfMan v0.3.0 - pasang PENGOPTIMAL LATAR BELAKANG (daemon).
+# PerfMan v0.4.1 - pasang PENGOPTIMAL LATAR BELAKANG (daemon).
 #
 # Tugas "PerfMan Daemon" menjalankan `perfman.exe daemon` secara
 # TERSEMBUNYI (lewat scripts\daemon-launcher.vbs, tanpa jendela)

@@ -1,4 +1,4 @@
-# PerfMan v0.4.0 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.4.1 — Paket Siap Coba (Windows 10/11 64-bit)
 
 Satu file `perfman.exe` (~1-2 MB) untuk mengatasi lag saat membuka banyak
 aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
@@ -16,6 +16,14 @@ ARSITEKTUR — tiga peran dalam satu exe:
   MULAI-WEB.bat: program jalan di latar belakang, pantau dari
   browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
   alamat dikirim ke Telegram.
+
+Perubahan v0.4.0 -> v0.4.1 (perbaikan):
+- perfman.exe kini menyertakan runtime C secara STATIS: tidak lagi
+  butuh VCRUNTIME140.dll - di beberapa PC Windows 10 tanpa VC++
+  Redistributable, exe v0.4.0 menolak jalan sama sekali ("program
+  error" saat bat dijalankan).
+- Paket kini memuat scripts/daemon-launcher.vbs yang tertinggal di
+  v0.4.0 (diperlukan saat memasang daemon).
 
 Perubahan v0.3.0 -> v0.4.0:
 - BARU: DASHBOARD WEB DARI HP/iPhone (MULAI-WEB.bat / perfman web):
