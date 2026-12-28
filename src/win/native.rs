@@ -27,7 +27,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use super::{MemStatus, ProcQuery, RawProcess};
+use super::{DiskInfo, MemStatus, ProcQuery, RawProcess};
 
 // ------------------------------------------------------------------
 // pembantu internal

@@ -608,6 +608,7 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
     if cfg!(windows) {
         #[cfg(windows)]
         {
+            use std::os::windows::process::CommandExt;
             cmd.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0 as u32);
         }
     }
