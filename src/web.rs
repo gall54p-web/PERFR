@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::json;
 
 use crate::config::Config;
@@ -86,6 +86,7 @@ pub struct OpsiWeb {
     pub background: bool,
     pub stop: bool,
     pub telegram_test: bool,
+    pub menunggu_restart: bool,
     pub config_path: Option<PathBuf>,
 }
 
@@ -235,8 +236,28 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
         true
     };
 
-    let listener = TcpListener::bind(("0.0.0.0", port))
-        .with_context(|| format!("port {port} sepertinya sedang dipakai"))?;
+    // Ikat port. Instance hasil mulai-ulang otomatis pembaruan menunggu
+    // sabar sampai port dilepas instance lama (maks 45 detik).
+    let listener = {
+        let mut listener = None;
+        let maks = if o.menunggu_restart { 45 } else { 1 };
+        for _ in 0..maks {
+            match TcpListener::bind(("0.0.0.0", port)) {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(_) if o.menunggu_restart => {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                Err(e) => {
+                    return Err(anyhow::Error::new(e))
+                        .with_context(|| format!("port {port} sepertinya sedang dipakai"));
+                }
+            }
+        }
+        listener.ok_or_else(|| anyhow!("port {port} tetap sibuk setelah 45 detik"))?
+    };
 
     // dua sampel awal supaya CPU% valid sejak tampilan pertama
     let mut sampler = Sampler::new();
@@ -260,6 +281,7 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
     if daemon_aktif {
         println!("  catatan : daemon Task Scheduler sudah jalan - optimasi tidak dobel");
     }
+    println!("  Pembaruan : otomatis dari github.com/gall54p-web/PERFR (cek tiap 6 jam)");
 
     // Telegram: pesan pertama SEGERA (alamat lokal), tunnel menyusul
     let mut notifier = Notifier::new(cfg.telegram.clone());
@@ -299,6 +321,16 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
         });
     } else {
         println!("  (tambah --internet untuk alamat trycloudflare.com dari mana saja)");
+    }
+
+    // PEMBARUAN OTOMATIS (v0.5.0): cek github.com/gall54p-web/PERFR
+    // 20 detik setelah mulai lalu tiap 6 jam; pasang & mulai ulang sendiri.
+    {
+        let restart_args = crate::updater::restart_args_saat_ini();
+        let tg = cfg.telegram.clone();
+        std::thread::spawn(move || {
+            crate::updater::update_loop(restart_args, tg, |s| println!("{s}"));
+        });
     }
 
     // SERVER HTTP
@@ -1178,6 +1210,7 @@ mod tests {
             background: true,
             stop: false,
             telegram_test: false,
+            menunggu_restart: false,
             config_path: None,
         };
         let a = argumen_anak(&o);

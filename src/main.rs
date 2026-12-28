@@ -21,6 +21,7 @@ mod state;
 mod telegram;
 mod tunnel;
 mod tui;
+mod updater;
 mod util;
 mod web;
 mod win;
@@ -137,6 +138,10 @@ enum Cmd {
         /// Kirim pesan percobaan ke Telegram lalu keluar
         #[arg(long)]
         telegram_test: bool,
+        /// tersembunyi: penanda instance hasil mulai-ulang otomatis
+        /// pembaruan (sabar menunggu port dilepas instance lama)
+        #[arg(long, hide = true)]
+        menunggu_restart: bool,
     },
 }
 
@@ -209,6 +214,7 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
             background,
             stop,
             telegram_test,
+            menunggu_restart,
         }) => {
             let port_final = port.unwrap_or(cfg.web.port);
             web::run(
@@ -221,6 +227,7 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
                     background,
                     stop,
                     telegram_test,
+                    menunggu_restart,
                     config_path: cli.config.clone(),
                 },
             )

@@ -1,4 +1,4 @@
-# PerfMan v0.4.1 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.5.0 — Paket Siap Coba (Windows 10/11 64-bit)
 
 Satu file `perfman.exe` (~1-2 MB) untuk mengatasi lag saat membuka banyak
 aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
@@ -16,6 +16,17 @@ ARSITEKTUR — tiga peran dalam satu exe:
   MULAI-WEB.bat: program jalan di latar belakang, pantau dari
   browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
   alamat dikirim ke Telegram.
+
+Perubahan v0.4.1 -> v0.5.0:
+- PEMBARUAN OTOMATIS DARI GITHUB: mode web mengecek repo
+  github.com/gall54p-web/PERFR 20 detik setelah dinyalakan lalu
+  tiap 6 jam. Bila ada versi baru: unduh perfman.exe dari rilis
+  resmi, simpan cadangan (perfman.exe.lama), ganti file, lalu
+  menjalankan ulang dirinya sendiri - tanpa perlu klik apa pun.
+  Kabar juga dikirim ke Telegram.
+- PERBAIKAN TUNNEL: cloudflared menulis alamat ke stderr - versi
+  sebelumnya hanya membaca stdout sehingga alamat internet tidak
+  pernah muncul. Kini alamat trycloudflare.com terbaca benar.
 
 Perubahan v0.4.0 -> v0.4.1 (perbaikan):
 - perfman.exe kini menyertakan runtime C secara STATIS: tidak lagi
@@ -135,6 +146,23 @@ otomatis HANYA MEMANTAU (optimasi tidak dobel).
 
 Pengaturan lanjutan di perfman.toml: [web] port & pin, [telegram]
 token & chat_id.
+
+## PEMBARUAN OTOMATIS DARI GITHUB (v0.5.0)
+
+Selama mode web berjalan, program mengecek repo GitHub
+(gall54p-web/PERFR) 20 detik setelah dinyalakan lalu setiap 6 jam.
+Bila ada versi baru ia otomatis: (1) mengunduh perfman.exe dari
+rilis resmi GitHub, (2) memeriksa keabsahan file, (3) menyimpan
+versi lama sebagai perfman.exe.lama, (4) mengganti file, lalu
+(5) menjalankan ulang dirinya sendiri dengan pengaturan yang sama.
+Anda menerima pemberitahuan di Telegram (bila diisi) setiap kali
+pembaruan dipasang. Daemon Task Scheduler memakai exe yang sama,
+jadi ia ikut memakai versi baru setelah PC berikutnya dinyalakan.
+
+Mengembalikan versi lama: hentikan program (STOP-WEB.bat), hapus
+perfman.exe, ganti nama perfman.exe.lama menjadi perfman.exe.
+Rincian tiap pemeriksaan ada di web.log. Pembaruan butuh internet
+aktif; gagal unduh bukan masalah - dicoba lagi 6 jam kemudian.
 
 ## Notifikasi Telegram (opsional)
 

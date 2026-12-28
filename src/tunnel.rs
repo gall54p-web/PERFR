@@ -23,6 +23,9 @@ const MAKS_UMUR_SECS: u64 = 120 * 86400;
 /// Thread watchdog tunnel: panggil `on_url(Some(url))` tiap alamat baru
 /// dan `on_url(None)` saat terputus, lalu buat ulang otomatis dengan
 /// jeda mundur (maks 10 menit).
+///
+/// Tunnel PERTAMA dibuat segera tanpa jeda (di iterasi pertama) -
+/// sebelumnya ia menunda 10 detik sebelum percobaan pertama.
 pub fn watch<F>(port: u16, on_url: F, log: fn(&str))
 where
     F: Fn(Option<String>) + Send + 'static,
@@ -37,7 +40,6 @@ where
             log("[!] Tunnel terputus, membuat ulang...");
             jeda = 10;
         }
-        std::thread::sleep(Duration::from_secs(jeda));
         match start(port, log) {
             Some((c, url)) => {
                 on_url(Some(url.clone()));
@@ -50,11 +52,17 @@ where
                 jeda = (jeda * 2).min(600);
             }
         }
+        std::thread::sleep(Duration::from_secs(jeda));
     }
 }
 
 /// Jalankan cloudflared untuk satu quick tunnel. Mengembalikan proses +
 /// alamat https. Tunggu maksimal 25 detik sampai koneksi terdaftar.
+///
+/// CATATAN PENTING: cloudflared menulis log - termasuk baris alamat
+/// https://xxxx.trycloudflare.com dan "Registered tunnel connection" -
+/// ke STDERR, bukan stdout. Program versi sebelumnya mempipe stdout
+/// saja sehingga alamat tidak pernah ketemu; itu diperbaiki di v0.5.0.
 pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
     let exe = ensure_cloudflared(log)?;
     let mut cmd = Command::new(exe);
@@ -62,7 +70,7 @@ pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
         .arg("--no-autoupdate")
         .arg("--protocol")
         .arg("http2")
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -71,14 +79,14 @@ pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
             return None;
         }
     };
-    let out = child.stdout.take()?;
+    let err = child.stderr.take()?;
     let url = Arc::new(Mutex::new(None::<String>));
     let siap = Arc::new(Mutex::new(false));
     {
         let url = url.clone();
         let siap = siap.clone();
         std::thread::spawn(move || {
-            let reader = BufReader::new(out);
+            let reader = BufReader::new(err);
             for line in reader.lines().map_while(Result::ok) {
                 if let Some(u) = cari_url(&line) {
                     if url.lock().unwrap().is_none() {
