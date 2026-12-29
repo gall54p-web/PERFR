@@ -86,6 +86,11 @@ jobs:
           body: |
             Build otomatis resmi oleh GitHub Actions (windows-latest, MSVC).
 
+            Baru di v0.5.3: port otomatis mundur bila 8000 dipakai
+            program lain, alamat lokal tampil segera (tidak lagi
+            menunggu tunnel 60 detik), pengiriman Telegram tidak
+            membekukan program, kunci data tahan-racun.
+
             Baru di v0.5.2: TUNNEL ROTASI 4 CARA KONEKSI (otomatis ->
             http2 -> http2+IPv4 -> IPv4 - untuk jaringan yang memblokir
             UDP/QUIC atau IPv6-nya rusak) + perintah diagnosa:

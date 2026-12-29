@@ -1,5 +1,5 @@
 ========================================================================
- PERFMAN.EXE ADA MASALAH? - PANDUAN PERBAIKAN (v0.5.2)
+ PERFMAN.EXE ADA MASALAH? - PANDUAN PERBAIKAN (v0.5.3)
  Urut dari kasus yang PALING SERING terjadi.
 ========================================================================
 
@@ -9,8 +9,8 @@ Sebab   : Ini BUKAN error. Sejak v0.2.0 double-click membuka MONITOR
           LIVE; bila versi Anda lebih lama (v0.1.1 atau sebelumnya),
           ia menjalankan "status" yang selesai < 1 detik lalu jendela
           ikut tertutup - terlihat seperti "tidak jalan".
-Solusi  : Pastikan versi Anda 0.5.2:
-              perfman.exe --version     -> harus tercetak: perfman 0.5.2
+Solusi  : Pastikan versi Anda 0.5.3:
+              perfman.exe --version     -> harus tercetak: perfman 0.5.3
           Di v0.2.0 monitor menunggu Anda menekan Q sebelum menutup,
           jadi tidak mungkin "kedip". Bila tetap tertutup sendiri,
           jalankan lewat MULAI-SEKARANG.bat atau Command Prompt agar
@@ -127,7 +127,7 @@ Solusi  : - Jalankan ulang install-task.bat (as administrator) setiap
 2. Masuk ke folder tempat perfman.exe berada:
        cd /d C:\Tools\PerfMan        (sesuaikan dengan folder Anda)
 3. Tes minimal:
-       perfman.exe --version         -> tercetak: perfman 0.5.2
+       perfman.exe --version         -> tercetak: perfman 0.5.3
        perfman.exe status            -> tampil tabel CPU/RAM/proses
        perfman.exe daemon             -> daemon jalan manual (Ctrl+C
                                          untuk berhenti) dan MUNCUL
@@ -150,7 +150,12 @@ Sebab C : Jaringan memblokir jalur tertentu (UDP/QUIC, atau IPv6
           rusak) - sejak v0.5.2 program MENCOCBA 4 cara koneksi
           berbeda otomatis (otomatis -> http2 -> http2+IPv4 -> IPv4)
           dan memakai cara yang berhasil.
-Solusi  : 1. JALANKAN DIAGNOSA (v0.5.2):  perfman.exe web --diagnosa
+Solusi  : 0. Bila HP tidak bisa membuka alamat lokal padahal program
+             jalan: Windows Firewall mungkin memblokir - buka
+             "Windows Security > Firewall > Allow an app", centang
+             perfman.exe (Private). Sejak v0.5.3 port otomatis mundur
+             bila 8000 dipakai program lain (cek port di alamat_ip.txt).
+          1. JALANKAN DIAGNOSA (v0.5.2):  perfman.exe web --diagnosa
              Ia memeriksa cloudflared + internet, mencoba 4 cara
              tunnel, lalu mencetak KESIMPULAN. Kalau tunnel bisa
              dibuat, jalankan MULAI-WEB.bat lagi.
@@ -200,7 +205,7 @@ Solusi  : 1. Pastikan pengaturan terbaca: jalankan
 - Source code + build otomatis resmi (GitHub Actions, exe MSVC asli
   Windows, bebas isu kompatibilitas compiler):
       https://github.com/gall54p-web/PERFR
-  Cara termudah: menu "Releases" -> unduh perfman-v0.5.2-windows-x64.zip
+  Cara termudah: menu "Releases" -> unduh perfman-v0.5.3-windows-x64.zip
   (tanpa perlu login GitHub).
   Alternatif: tab "Actions" -> run CI hijau -> unduh artifact
   "perfman-windows-x64" (perlu login GitHub) -> ekstrak -> perfman.exe.

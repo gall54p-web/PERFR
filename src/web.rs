@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::json;
 
 use crate::config::Config;
@@ -111,6 +111,18 @@ pub fn run(mut cfg: Config, o: OpsiWeb) -> Result<()> {
     }
     if o.diagnosa {
         return diagnosa(cfg);
+    }
+    if !cfg.telegram.is_on() {
+        // v0.5.3: nyata dengan suara - dulu program diam saja sehingga
+        // "alamat tidak terkirim ke bot" tanpa tahu sebabnya.
+        println!();
+        println!("[!] Telegram BELUM diatur - alamat PC TIDAK akan dikirim ke bot.");
+        println!("    Cara cepat: buat file config_telegram.txt di folder ini");
+        println!("    (Notepad) berisi dua baris:");
+        println!("        token=TOKEN_BOT_ANDA");
+        println!("        chat_id=ID_ANDA");
+        println!("    Lalu jalankan ulang MULAI-WEB.bat. Rincian: CARA-PAKAI.txt.");
+        println!();
     }
     if o.background {
         return start_background(cfg, &o);
@@ -231,6 +243,14 @@ fn daemon_hidup() -> bool {
 // mode utama
 // ------------------------------------------------------------------
 
+/// Buka kunci Shared yang tahan-racun: bila sebuah thread panik saat
+/// memegang kunci (poisoning), data tetap bisa dibaca - dashboard tidak
+/// boleh ikut mati gara-gara satu kesalahan di thread lain.
+/// (v0.5.3: salah satu penyebab "web macet" di versi sebelumnya.)
+fn buka(shared: &Arc<Mutex<Shared>>) -> std::sync::MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
     // satu instance web saja (kunci seperti daemon)
     pastikan_sendiri()?;
@@ -250,28 +270,36 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
         true
     };
 
-    // Ikat port. Instance hasil mulai-ulang otomatis pembaruan menunggu
-    // sabar sampai port dilepas instance lama (maks 45 detik).
+    // Ikat port (v0.5.3). Instance hasil mulai-ulang otomatis pembaruan
+    // menunggu sabar sampai port dilepas instance lama (maks 45 detik).
+    // Bila port dipakai PROGRAM LAIN (mis. program lama di port 8000),
+    // otomatis coba port berikutnya sampai +9 - web tetap jalan,
+    // port yang benar-benar dipakai tercatat di semua alamat.
     let listener = {
         let mut listener = None;
+        let mut port_dipakai = port;
         let maks = if o.menunggu_restart { 45 } else { 1 };
-        for _ in 0..maks {
-            match TcpListener::bind(("0.0.0.0", port)) {
-                Ok(l) => {
-                    listener = Some(l);
-                    break;
-                }
-                Err(_) if o.menunggu_restart => {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                Err(e) => {
-                    return Err(anyhow::Error::new(e))
-                        .with_context(|| format!("port {port} sepertinya sedang dipakai"));
+        'cari: for offset in 0..10u16 {
+            port_dipakai = port.saturating_add(offset);
+            for _ in 0..maks {
+                match TcpListener::bind(("0.0.0.0", port_dipakai)) {
+                    Ok(l) => {
+                        listener = Some(l);
+                        break 'cari;
+                    }
+                    Err(_) if o.menunggu_restart => {
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    Err(_) => break, // port sibuk: lanjut ke port berikutnya
                 }
             }
         }
-        listener.ok_or_else(|| anyhow!("port {port} tetap sibuk setelah 45 detik"))?
+        match listener {
+            Some(l) => (l, port_dipakai),
+            None => bail!("port {port} sampai {port_dipakai} semuanya dipakai program lain"),
+        }
     };
+    let (listener, port) = listener; // semua alamat berikut memakai port NYATA
 
     // dua sampel awal supaya CPU% valid sejak tampilan pertama
     let mut sampler = Sampler::new();
@@ -289,7 +317,7 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
     println!("  IP Lokal : {ip}");
     println!("  Di PC ini : http://localhost:{port}");
     println!("  Satu Wi-Fi : http://{ip}:{port}");
-    if optimize && !shared.lock().unwrap().elevated {
+    if optimize && !buka(&shared).elevated {
         println!("  catatan : bukan Administrator - sebagian proses sistem dilewati");
     }
     if daemon_aktif {
@@ -354,7 +382,7 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
         let port2 = port;
         std::thread::spawn(move || {
             tunnel::watch(port2, move |url| {
-                shared.lock().unwrap().tunnel_url = url;
+                buka(&shared).tunnel_url = url;
             }, |s| println!("{s}"));
         });
     } else {
@@ -387,7 +415,7 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
 
 /// Thread kolektor: jantung mode web.
 fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16, ip_awal: String) {
-    let optimize = shared.lock().unwrap().optimize;
+    let optimize = buka(&shared).optimize;
     let mut engine_opt = if optimize {
         Some(Engine::new(cfg.clone()))
     } else {
@@ -455,7 +483,7 @@ fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16, ip_awal: String)
                     .duration_since(UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                let mut sh = shared.lock().unwrap();
+                let mut sh = buka(&shared);
                 sh.hist.push_back((unix, snap.cpu_pct, snap.used_pct()));
                 while sh.hist.len() > HISTO_MAX {
                     sh.hist.pop_front();
@@ -463,7 +491,7 @@ fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16, ip_awal: String)
             }
 
             {
-                let mut sh = shared.lock().unwrap();
+                let mut sh = buka(&shared);
                 sh.snap = snap;
                 sh.temps = temps.clone();
                 sh.disks = disks.clone();
@@ -479,19 +507,35 @@ fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16, ip_awal: String)
                 }
             }
 
-            // alamat berubah -> tulis file + Telegram
             // alamat berubah -> tulis file sekali per perubahan
             let ip = local_ip();
-            let tun = shared.lock().unwrap().tunnel_url.clone();
+            let tun = buka(&shared).tunnel_url.clone();
             let kunci = (ip.clone(), tun.clone());
             if last_addr != Some(kunci) {
                 tulis_alamat(&ip, port, tun.as_deref());
                 last_addr = Some((ip.clone(), tun.clone()));
             }
-            // Telegram: kirim bila berubah (Notifier menilai sendiri:
-            // dedup terhadap alamat terakhir + jeda 30 detik)
+            // Telegram: kirim bila berubah. KEPUTUSAN (dedup + jeda 30
+            // detik) dihitung di sini, PENGIRIMAN di thread terpisah -
+            // jaringan lambat/TLS tidak pernah membekukan sampling,
+            // grafik, dan optimasi PC (v0.5.3; dulu tiap percobaan
+            // menghentikan kolektor sampai 15 detik).
             if notifier.is_on() {
-                notifier.kirim_alamat(&ip, tun.as_deref());
+                if let Some((ip_k, tun_k)) = notifier.siap_kirim(&ip, tun.as_deref()) {
+                    let tg = notifier.cfg().clone();
+                    std::thread::spawn(move || {
+                        let teks = crate::telegram::pesan_alamat(&ip_k, tun_k.as_deref());
+                        for _ in 0..3u32 {
+                            match crate::telegram::kirim_result(&tg, &teks) {
+                                Ok(()) => return,
+                                Err(e) => {
+                                    eprintln!("[!] Gagal mengirim ke Telegram: {e}");
+                                    std::thread::sleep(Duration::from_secs(30));
+                                }
+                            }
+                        }
+                    });
+                }
             }
         }
         let sisa = SAMPLING.saturating_sub(t0.elapsed());
@@ -516,11 +560,11 @@ fn route(req: &Request, shared: &Arc<Mutex<Shared>>, pin: Option<&str>) -> Respo
     match req.path.as_str() {
         "/" => Response::html(PAGE_HTML.as_bytes().to_vec()),
         "/api/stats" => {
-            let sh = shared.lock().unwrap();
+            let sh = buka(shared);
             Response::json(api_stats(&sh).to_string().into_bytes())
         }
         "/api/history" => {
-            let sh = shared.lock().unwrap();
+            let sh = buka(shared);
             Response::json(api_history(&sh).to_string().into_bytes())
         }
         _ => Response::not_found(),
@@ -688,13 +732,59 @@ fn diagnosa(cfg: Config) -> Result<()> {
     if cfg.telegram.is_on() {
         println!("    terisi (chat {}) - tes kirim: perfman web --telegram-test", cfg.telegram.chat_id);
     } else {
-        println!("    belum terisi (opsional - lihat CARA-PAKAI.txt bagian Telegram)");
+        semua_ok = false;
+        println!("    [X] BELUM terisi! - alamat PC TIDAK akan dikirim ke bot.");
+        println!("        Buat file config_telegram.txt di folder ini berisi:");
+        println!("            token=TOKEN_BOT_ANDA");
+        println!("            chat_id=ID_ANDA");
     }
 
-    // ---- 4. coba tiap cara koneksi tunnel -----------------------------
+    // ---- 4. tes dashboard lokal ----------------------------------------
+    println!();
+    println!("[4] tes server dashboard lokal (bind + /api/stats)");
+    match TcpListener::bind(("127.0.0.1", 0)) {
+        Ok(l) => {
+            let p = l
+                .local_addr()
+                .map(|a| a.port())
+                .unwrap_or(0);
+            let handler: Arc<dyn Fn(&Request) -> Response + Send + Sync + 'static> =
+                Arc::new(|req: &Request| {
+                    if req.path == "/api/stats" {
+                        Response::json(br#"{"tes":1}"#.to_vec())
+                    } else {
+                        Response::not_found()
+                    }
+                });
+            std::thread::spawn(move || {
+                let _ = http::serve(l, handler);
+            });
+            match ureq::get(&format!("http://127.0.0.1:{p}/api/stats"))
+                .timeout(Duration::from_secs(5))
+                .call()
+            {
+                Ok(r) => {
+                    let mut s = String::new();
+                    use std::io::Read;
+                    let _ = r.into_reader().take(64).read_to_string(&mut s);
+                    println!("    OK - server web menjawab: {}", s.trim());
+                }
+                Err(e) => {
+                    semua_ok = false;
+                    println!("    [X] GAGAL: {e}");
+                }
+            }
+        }
+        Err(e) => {
+            semua_ok = false;
+            println!("    [X] bind gagal: {e}");
+        }
+    }
+
+    // ---- 5. coba tiap cara koneksi tunnel -----------------------------
     if let Some(_) = exe {
         println!();
-        println!("[4] coba membuat tunnel, 4 cara berbeda:");
+        println!("[5] coba membuat tunnel, 4 cara berbeda:");
         for s in crate::tunnel::Strategi::semua() {
             println!();
             println!("    cara: {} ...", s.label());
@@ -803,10 +893,11 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
     }
     if let Some(l) = &log {
         use std::process::Stdio;
-        // stdout DAN stderr dua-duanya masuk web.log: pesan diagnosis
-        // (gagal Telegram, gagal tunnel, dsb.) tidak hilang saat jendela
-        // induk (MULAI-WEB.bat) ditutup.
-        if let Ok(f) = std::fs::File::create(l) {
+        // stdout DAN stderr dua-duanya masuk web.log (mode TAMBAH -
+        // sejarah dari kemarin-kemarin tidak hilang tiap kali program
+        // dinyalakan ulang, v0.5.3): pesan diagnosis (gagal Telegram,
+        // gagal tunnel, dsb.) tidak hilang saat jendela induk ditutup.
+        if let Ok(f) = std::fs::OpenOptions::new().append(true).create(true).open(l) {
             cmd.stdout(Stdio::from(f));
         }
         if let Ok(f) = std::fs::OpenOptions::new().append(true).create(true).open(l) {
@@ -816,21 +907,30 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
     }
     let _pin_note = o.pin.is_none() && cfg.web.pin.is_none();
     println!("[i] Menyalakan dashboard di latar belakang (tanpa jendela)...");
+    println!("    Ini BUKAN macet: alamat lokal muncul dalam beberapa detik,");
+    println!("    alamat internet menyusul begitu tunnel siap (+-1 menit).");
     let mut anak = cmd
         .spawn()
         .with_context(|| "gagal menjalankan instance latar belakang")?;
 
-    // tunggu alamat siap (maks 60 detik), lalu tampilkan
+    // v0.5.3: alamat LOKAL ditampilkan secepatnya (dulu: menunggu
+    // tunnel sampai 60 detik tanpa menampilkan apa pun - terlihat
+    // seperti program macet). Total tunggu maks 45 detik.
     let alamat = alamat_file();
     let mut isi = String::new();
-    for _ in 0..60 {
+    let mut tampil_lokal = false;
+    for detik in 0..45u32 {
         std::thread::sleep(Duration::from_secs(1));
         if let Ok(Some(status)) = anak.try_wait() {
             if status.code() != Some(0) {
                 println!("[X] Instance latar belakang berhenti. Catatan (web.log):");
                 if let Some(l) = &log {
                     if let Ok(t) = std::fs::read_to_string(l) {
-                        println!("{}", &t[t.len().saturating_sub(1200)..]);
+                        let baris: Vec<&str> = t.lines().collect();
+                        let mulai = baris.len().saturating_sub(15);
+                        for b in &baris[mulai..] {
+                            println!("    {b}");
+                        }
                     }
                 }
                 std::process::exit(1);
@@ -839,9 +939,20 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
         }
         if let Some(a) = &alamat {
             if let Ok(t) = std::fs::read_to_string(a) {
-                if t.contains("trycloudflare.com") || !o.internet {
-                    isi = t;
-                    break;
+                if !t.trim().is_empty() {
+                    isi = t.clone();
+                    if !tampil_lokal && detik >= 2 {
+                        tampil_lokal = true;
+                        println!();
+                        println!("{}", t.trim());
+                        println!();
+                        println!("  ^ ALAMAT LOKAL SUDAH BISA DIBUKA SEKARANG dari HP");
+                        println!("    (satu Wi-Fi dengan PC). Alamat internet menyusul di");
+                        println!("    file ini, pesan Telegram berikutnya, atau web.log.");
+                    }
+                    if t.contains("trycloudflare.com") || !o.internet {
+                        break;
+                    }
                 }
             }
         }

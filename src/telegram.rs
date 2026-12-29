@@ -86,27 +86,32 @@ impl Notifier {
         ok
     }
 
-    /// Kirim alamat bila BERUBAH (maks. satu percobaan tiap 30 detik).
-    pub fn kirim_alamat(&mut self, ip: &str, tunnel: Option<&str>) -> bool {
+    /// Keputusan pengiriman TANPA mengirim (dedup terhadap alamat
+    /// terakhir + jeda 30 detik): kembalikan alamat yang HARUS dikirim
+    /// oleh thread lain (non-blocking, v0.5.3 - kolektor tidak boleh
+    /// menunggu jaringan).
+    pub fn siap_kirim(&mut self, ip: &str, tunnel: Option<&str>) -> Option<(String, Option<String>)> {
         if !self.is_on() {
-            return false;
+            return None;
         }
         let kunci = (ip.to_string(), tunnel.map(|s| s.to_string()));
         if self.last_key.as_ref() == Some(&kunci) || Instant::now() - self.last_time < JEDA_KIRIM {
-            return false;
+            return None;
         }
-        let mut baris = vec![format!("[PerfMan web] alamat PC ({})", crate::win::hostname())];
-        baris.push(format!("IP lokal   : {ip}"));
-        baris.push(format!(
-            "Dari internet : {}",
-            tunnel.unwrap_or("belum tersedia")
-        ));
-        let ok = self.kirim(&baris.join("\n"));
-        if ok {
-            self.last_key = Some(kunci);
-        }
+        self.last_key = Some(kunci.clone());
         self.last_time = Instant::now();
-        ok
+        Some(kunci)
+    }
+
+    /// Kirim alamat bila BERUBAH (maks. satu percobaan tiap 30 detik).
+    /// Versi MEMBLOKIR - dipakai test; kolektor memakai siap_kirim +
+    /// pengiriman di thread terpisah.
+    pub fn kirim_alamat(&mut self, ip: &str, tunnel: Option<&str>) -> bool {
+        let Some((ip_k, tun_k)) = self.siap_kirim(ip, tunnel) else {
+            return false;
+        };
+        let teks = pesan_alamat(&ip_k, tun_k.as_deref());
+        self.kirim(&teks)
     }
 
     /// Tandai alamat sebagai sudah terkirim / tidak perlu dikirim,
@@ -164,6 +169,17 @@ pub fn kirim(cfg: &TelegramCfg, teks: &str) -> bool {
 /// Alamat API bot. Publik untuk test.
 pub fn api_url(token: &str, method: &str) -> String {
     format!("https://api.telegram.org/bot{token}/{method}")
+}
+
+/// Susun pesan alamat PC (dipakai kolektor web + test).
+pub fn pesan_alamat(ip: &str, tunnel: Option<&str>) -> String {
+    let mut baris = vec![format!("[PerfMan web] alamat PC ({})", crate::win::hostname())];
+    baris.push(format!("IP lokal   : {ip}"));
+    baris.push(format!(
+        "Dari internet : {}",
+        tunnel.unwrap_or("belum tersedia")
+    ));
+    baris.join("\n")
 }
 
 /// Apakah jaringan ini dapat mencapai api.telegram.org (diagnosis awal;
@@ -300,10 +316,30 @@ mod tests {
     fn alamat_tidak_dikirim_dobel() {
         let mut n = Notifier::new(cfg());
         n.tandai("192.168.1.5", Some("https://abc.trycloudflare.com"));
-        assert!(!n.kirim_alamat("192.168.1.5", Some("https://abc.trycloudflare.com")));
+        assert!(n.siap_kirim("192.168.1.5", Some("https://abc.trycloudflare.com")).is_none());
         n.last_time = Instant::now() - JEDA_KIRIM;
-        let _ = n.kirim_alamat("10.0.0.2", Some("https://baru.trycloudflare.com"));
-        assert!(!n.kirim_alamat("10.0.0.3", None)); // rate-limit
+        assert!(n.siap_kirim("10.0.0.2", Some("https://baru.trycloudflare.com")).is_some());
+        assert!(n.siap_kirim("10.0.0.3", None).is_none()); // rate-limit
+    }
+
+    /// siap_kirim menandai optimistik (anti-spam): alamat sama tidak
+    /// dikirim ulang walau pengiriman sebelumnya gagal.
+    #[test]
+    fn siap_kirim_menandai_optimistik() {
+        let mut n = Notifier::new(cfg());
+        n.last_time = Instant::now() - JEDA_KIRIM;
+        let k = n.siap_kirim("192.168.1.5", None);
+        assert_eq!(k, Some(("192.168.1.5".to_string(), None)));
+        // langsung coba lagi -> tidak boleh dikirim ulang
+        assert!(n.siap_kirim("192.168.1.5", None).is_none());
+    }
+
+    #[test]
+    fn pesan_alamat_memuat_komponen() {
+        let t = pesan_alamat("192.168.1.5", Some("https://abc.trycloudflare.com"));
+        assert!(t.contains("192.168.1.5") && t.contains("abc.trycloudflare.com"), "{t}");
+        let t2 = pesan_alamat("10.0.0.1", None);
+        assert!(t2.contains("belum tersedia") && !t2.contains("trycloudflare"), "{t2}");
     }
 
     /// Pesan mulai berhasil -> tandai -> alamat lokal tidak dikirim ulang.

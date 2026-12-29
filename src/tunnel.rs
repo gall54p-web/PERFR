@@ -164,13 +164,13 @@ pub fn start(port: u16, strategi: Strategi, log: fn(&str)) -> Option<(Child, Str
             let reader = BufReader::new(err);
             for line in reader.lines().map_while(Result::ok) {
                 if let Some(u) = cari_url(&line) {
-                    if url.lock().unwrap().is_none() {
-                        *url.lock().unwrap() = Some(u);
+                    if url.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+                        *url.lock().unwrap_or_else(|e| e.into_inner()) = Some(u);
                     }
                 }
                 // simpan baris terakhir untuk diagnosis bila gagal
                 {
-                    let mut e = ekor.lock().unwrap();
+                    let mut e = ekor.lock().unwrap_or_else(|e| e.into_inner());
                     e.push(line.clone());
                     let lebih = e.len().saturating_sub(6);
                     if lebih > 0 {
@@ -179,7 +179,7 @@ pub fn start(port: u16, strategi: Strategi, log: fn(&str)) -> Option<(Child, Str
                 }
                 let low = line.to_ascii_lowercase();
                 if low.contains("registered tunnel connection") {
-                    *siap.lock().unwrap() = true;
+                    *siap.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     // PENTING: JANGAN berhenti membaca di sini. Keluar dari
                     // loop akan menutup pipa stderr selagi cloudflared masih
                     // menulis log -> cloudflared mati (SIGPIPE) -> tunnel
@@ -188,18 +188,18 @@ pub fn start(port: u16, strategi: Strategi, log: fn(&str)) -> Option<(Child, Str
                 }
             }
             // EOF: proses cloudflared keluar
-            *siap.lock().unwrap() = true;
+            *siap.lock().unwrap_or_else(|e| e.into_inner()) = true;
         });
     }
     // tunggu maks TUNNEL_TIMEOUT detik alamat muncul + terdaftar
     let batas = std::time::Instant::now() + TUNNEL_TIMEOUT;
     while std::time::Instant::now() < batas {
-        if *siap.lock().unwrap() {
+        if *siap.lock().unwrap_or_else(|e| e.into_inner()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let url = url.lock().unwrap().clone();
+    let url = url.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match url {
         Some(u) => Some((child, u)),
         None => {
@@ -209,7 +209,7 @@ pub fn start(port: u16, strategi: Strategi, log: fn(&str)) -> Option<(Child, Str
             ));
             // tampilkan baris terakhir cloudflared supaya penyebabnya
             // kelihatan (mis. ERR koneksi, diblokir firewall/AV)
-            for l in ekor.lock().unwrap().iter() {
+            for l in ekor.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                 log(&format!("    cloudflared: {}", potong(l, 110)));
             }
             let _ = child.kill();

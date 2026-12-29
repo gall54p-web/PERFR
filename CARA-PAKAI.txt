@@ -17,6 +17,27 @@ ARSITEKTUR — tiga peran dalam satu exe:
   browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
   alamat dikirim ke Telegram.
 
+Perubahan v0.5.2 -> v0.5.3 (web tidak macet + alamat pasti terkirim):
+- PORT OTOMATIS MENYERAH DULU: bila port 8000 dipakai program lain
+  (mis. program CekPC lama yang masih jalan), dashboard otomatis
+  memakai port berikutnya (8001 dst) - tidak lagi berhenti dengan
+  error. Port yang benar-benar dipakai tercatat di semua alamat.
+- ALAMAT LOKAL TAMPIL SEGERA: MULAI-WEB.bat dulu menunggu tunnel
+  sampai 60 detik tanpa menampilkan apa pun (terlihat seperti
+  MACET). Kini alamat lokal ditampilkan begitu siap (beberapa detik)
+  dengan catatan "sudah bisa dibuka dari HP sekarang".
+- TELEGRAM TIDAK MEMBEKUKAN PROGRAM: pengiriman pesan dipindah ke
+  thread terpisah - dulu tiap percobaan menghentikan sampling/
+  grafik/optimasi sampai 15 detik bila jaringan lemot.
+- Kunci data tahan-racun: kepanikan di satu thread tidak lagi bisa
+  membekukan seluruh dashboard.
+- Telegram yang belum diatur kini dinyatakan TERANG di jendela
+  MULAI-WEB beserta cara mengisinya (dulu diam saja).
+- web.log kini MODE TAMBAH: catatan dari kemarin tidak hilang tiap
+  program dinyalakan ulang.
+- --diagnosa kini juga MENGUJI server dashboard lokal end-to-end
+  dan status pengaturan Telegram.
+
 Perubahan v0.5.1 -> v0.5.2 (perbaikan tunnel):
 - TUNNEL ROTASI 4 CARA KONEKSI: kalau cloudflare "tidak mau
   tersambung sama sekali", biasanya jaringan memblokir salah satu
