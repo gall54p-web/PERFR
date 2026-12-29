@@ -91,7 +91,17 @@ pub struct OpsiWeb {
 }
 
 /// Titik masuk `perfman web`.
-pub fn run(cfg: Config, o: OpsiWeb) -> Result<()> {
+pub fn run(mut cfg: Config, o: OpsiWeb) -> Result<()> {
+    // v0.5.1: [telegram] yang kosong diisi otomatis dari config_telegram.txt
+    // lama (file pengaturan program CekPC) - salin file itu ke sebelah
+    // perfman.exe atau ke %APPDATA%\perfman-rs dan bot langsung aktif.
+    let (tg, sumber) = crate::telegram::gabung_config_lama(cfg.telegram.clone());
+    if cfg.telegram != tg {
+        cfg.telegram = tg;
+        if let Some(p) = &sumber {
+            println!("[i] Telegram: token/chat_id diambil dari {}", p.display());
+        }
+    }
     if o.stop {
         return stop_background();
     }
@@ -283,19 +293,42 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
     }
     println!("  Pembaruan : otomatis dari github.com/gall54p-web/PERFR (cek tiap 6 jam)");
 
-    // Telegram: pesan pertama SEGERA (alamat lokal), tunnel menyusul
-    let mut notifier = Notifier::new(cfg.telegram.clone());
-    if notifier.is_on() {
+    // Telegram: pesan pertama SEGERA (alamat lokal), tunnel menyusul.
+    // Dikirim di thread sendiri dengan beberapa kali percobaan supaya
+    // jaringan yang baru bangun/lemot tidak menelan pesan pertama;
+    // kegagalan dicetak dengan penyebab persisnya.
+    let tg_on = crate::telegram::gabung_config_lama(cfg.telegram.clone()).0.is_on();
+    if tg_on {
+        let tg = cfg.telegram.clone();
         let wifi = if ip != "127.0.0.1" {
             Some(format!("http://{ip}:{port}"))
         } else {
             None
         };
-        if notifier.kirim_mulai(&ip, wifi) {
-            println!("  Telegram: alamat lokal terkirim (chat {}).", cfg.telegram.chat_id);
-        }
+        let ip2 = ip.clone();
+        println!("  Telegram : aktif (chat {})", cfg.telegram.chat_id);
+        std::thread::spawn(move || {
+            let mut n = Notifier::new(tg.clone());
+            for percobaan in 1..=3u32 {
+                if n.kirim_mulai(&ip2, wifi.clone()) {
+                    println!("  Telegram : alamat lokal terkirim.");
+                    return;
+                }
+                if percobaan < 3 {
+                    std::thread::sleep(Duration::from_secs(5));
+                }
+            }
+            // masih gagal: bantu diagnosis - jaringan atau konfigurasi?
+            match crate::telegram::tes_koneksi() {
+                Ok(()) => println!(
+                    "  Telegram : GAGAL terkirim (lihat pesan [!] di atas - \
+                     biasanya token salah / bot belum pernah di-START)."
+                ),
+                Err(e) => println!("  Telegram : tidak dapat mencapai api.telegram.org: {e}"),
+            }
+        });
     } else if !cfg.telegram.token.is_empty() && !cfg.telegram.chat_id.is_empty() {
-        println!("  Telegram: token/chat_id belum lengkap (lihat [telegram] di config)");
+        println!("  Telegram : token/chat_id belum lengkap (lihat [telegram] di config)");
     }
 
     tulis_alamat(&ip, port, None);
@@ -304,8 +337,9 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
     {
         let shared = shared.clone();
         let cfg2 = cfg.clone();
+        let ip0 = ip.clone();
         std::thread::spawn(move || {
-            kolektor(shared, cfg2, port);
+            kolektor(shared, cfg2, port, ip0);
         });
     }
 
@@ -348,7 +382,7 @@ fn serve(cfg: Config, o: &OpsiWeb) -> Result<()> {
 }
 
 /// Thread kolektor: jantung mode web.
-fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16) {
+fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16, ip_awal: String) {
     let optimize = shared.lock().unwrap().optimize;
     let mut engine_opt = if optimize {
         Some(Engine::new(cfg.clone()))
@@ -365,6 +399,10 @@ fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16) {
     let mut prev_net: Option<(u64, u64, Instant)> = None; // (rx, tx, waktu)
     let mut siklus: u64 = 0;
     let mut notifier = Notifier::new(cfg.telegram.clone());
+    // pesan mulai sudah dikirim thread tersendiri: tandai alamat lokal
+    // supaya kolektor hanya mengirim bila alamat BERUBAH (tunnel muncul,
+    // IP pindah, dsb.) - tidak dobel dengan pesan mulai.
+    notifier.tandai(&ip_awal, None);
 
     loop {
         let t0 = Instant::now();
@@ -438,16 +476,18 @@ fn kolektor(shared: Arc<Mutex<Shared>>, cfg: Config, port: u16) {
             }
 
             // alamat berubah -> tulis file + Telegram
+            // alamat berubah -> tulis file sekali per perubahan
             let ip = local_ip();
             let tun = shared.lock().unwrap().tunnel_url.clone();
             let kunci = (ip.clone(), tun.clone());
-            if last_addr != Some(kunci.clone()) {
+            if last_addr != Some(kunci) {
                 tulis_alamat(&ip, port, tun.as_deref());
-                if !notifier.is_on() {
-                    last_addr = Some(kunci);
-                } else if notifier.kirim_alamat(&ip, tun.as_deref()) {
-                    last_addr = Some(kunci);
-                }
+                last_addr = Some((ip.clone(), tun.clone()));
+            }
+            // Telegram: kirim bila berubah (Notifier menilai sendiri:
+            // dedup terhadap alamat terakhir + jeda 30 detik)
+            if notifier.is_on() {
+                notifier.kirim_alamat(&ip, tun.as_deref());
             }
         }
         let sisa = SAMPLING.saturating_sub(t0.elapsed());
@@ -559,7 +599,8 @@ fn os_label() -> String {
 fn telegram_test(cfg: Config) -> Result<()> {
     if !cfg.telegram.is_on() {
         println!("[X] token / chat_id Telegram belum terisi.");
-        println!("    Isi bagian [telegram] di perfman.toml (lihat CARA-PAKAI.txt).");
+        println!("    Isi bagian [telegram] di perfman.toml,");
+        println!("    ATAU salin config_telegram.txt lama (program CekPC) ke sini.");
         return Ok(());
     }
     println!("[i] Mengirim pesan percobaan ke chat {} ...", cfg.telegram.chat_id);
@@ -567,12 +608,19 @@ fn telegram_test(cfg: Config) -> Result<()> {
         "[PerfMan web v{}] Percobaan kirim berhasil.\nAlamat dashboard akan dikirim ke sini.",
         env!("CARGO_PKG_VERSION")
     );
-    if crate::telegram::kirim(&cfg.telegram, &teks) {
-        println!("[ok] Terkirim - cek aplikasi Telegram Anda.");
-        Ok(())
-    } else {
-        println!("[X] Gagal terkirim. Periksa token, chat_id, dan koneksi internet.");
-        Ok(())
+    match crate::telegram::kirim_result(&cfg.telegram, &teks) {
+        Ok(()) => {
+            println!("[ok] Terkirim - cek aplikasi Telegram Anda.");
+            Ok(())
+        }
+        Err(e) => {
+            println!("[X] Gagal terkirim: {e}");
+            println!("    - \"Unauthorized\": token salah / bot di-revoke - buat baru di @BotFather.");
+            println!("    - \"chat not found\": chat_id salah, atau Anda belum pernah");
+            println!("      menekan START pada bot Anda.");
+            println!("    - Network / DNS: koneksi PC ke api.telegram.org terganggu.");
+            Ok(())
+        }
     }
 }
 
@@ -645,12 +693,17 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
         }
     }
     if let Some(l) = &log {
+        use std::process::Stdio;
+        // stdout DAN stderr dua-duanya masuk web.log: pesan diagnosis
+        // (gagal Telegram, gagal tunnel, dsb.) tidak hilang saat jendela
+        // induk (MULAI-WEB.bat) ditutup.
         if let Ok(f) = std::fs::File::create(l) {
-            use std::process::Stdio;
             cmd.stdout(Stdio::from(f));
-            cmd.stderr(Stdio::inherit());
-            cmd.stdin(std::process::Stdio::null());
         }
+        if let Ok(f) = std::fs::OpenOptions::new().append(true).create(true).open(l) {
+            cmd.stderr(Stdio::from(f));
+        }
+        cmd.stdin(std::process::Stdio::null());
     }
     let _pin_note = o.pin.is_none() && cfg.web.pin.is_none();
     println!("[i] Menyalakan dashboard di latar belakang (tanpa jendela)...");

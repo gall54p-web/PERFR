@@ -1,5 +1,5 @@
 ========================================================================
- PERFMAN.EXE ADA MASALAH? - PANDUAN PERBAIKAN (v0.5.0)
+ PERFMAN.EXE ADA MASALAH? - PANDUAN PERBAIKAN (v0.5.1)
  Urut dari kasus yang PALING SERING terjadi.
 ========================================================================
 
@@ -9,8 +9,8 @@ Sebab   : Ini BUKAN error. Sejak v0.2.0 double-click membuka MONITOR
           LIVE; bila versi Anda lebih lama (v0.1.1 atau sebelumnya),
           ia menjalankan "status" yang selesai < 1 detik lalu jendela
           ikut tertutup - terlihat seperti "tidak jalan".
-Solusi  : Pastikan versi Anda 0.5.0:
-              perfman.exe --version     -> harus tercetak: perfman 0.5.0
+Solusi  : Pastikan versi Anda 0.5.1:
+              perfman.exe --version     -> harus tercetak: perfman 0.5.1
           Di v0.2.0 monitor menunggu Anda menekan Q sebelum menutup,
           jadi tidak mungkin "kedip". Bila tetap tertutup sendiri,
           jalankan lewat MULAI-SEKARANG.bat atau Command Prompt agar
@@ -127,7 +127,7 @@ Solusi  : - Jalankan ulang install-task.bat (as administrator) setiap
 2. Masuk ke folder tempat perfman.exe berada:
        cd /d C:\Tools\PerfMan        (sesuaikan dengan folder Anda)
 3. Tes minimal:
-       perfman.exe --version         -> tercetak: perfman 0.5.0
+       perfman.exe --version         -> tercetak: perfman 0.5.1
        perfman.exe status            -> tampil tabel CPU/RAM/proses
        perfman.exe daemon             -> daemon jalan manual (Ctrl+C
                                          untuk berhenti) dan MUNCUL
@@ -163,13 +163,34 @@ Solusi  : - Tunggu siklus cek berikutnya; pastikan internet aktif.
             ganti nama perfman.exe.lama menjadi perfman.exe, lalu
             jalankan MULAI-WEB.bat lagi.
 
+GEJALA 12: Bot Telegram tidak mengirim apa-apa / "tidak berkomunikasi".
+Sebab   : Sejak v0.5.1 penyebab gagal kirim DITULIS ke layar/web.log
+          (baris "[!] Gagal mengirim ke Telegram: ..."). Yang paling
+          sering (berurut):
+          A. token/chat_id belum terisi di tempat yang dibaca program:
+             bagian [telegram] perfman.toml, ATAU file
+             config_telegram.txt (warisan CekPC) di sebelah perfman.exe
+             atau di %APPDATA%\perfman-rs. Pindahkan/salin salah satu.
+          B. "Unauthorized" -> token salah atau bot sudah di-revoke;
+             buat token baru di @BotFather lalu perbarui file Anda.
+          C. "chat not found" -> chat_id salah, ATAU Anda belum pernah
+             menekan START pada chat bot itu (wajib sekali seumur bot).
+          D. Timeout/DNS -> PC tidak dapat mencapai api.telegram.org
+             (proxy/kantor memblokir; jaringan mati sesaat).
+Solusi  : 1. Pastikan pengaturan terbaca: jalankan
+             perfman.exe web --telegram-test
+          2. Baca pesan errornya - sekarang menyebut penyebab persis.
+          3. Bila A: salin config_telegram.txt lama ke sebelah exe.
+          4. Tes kembali dengan --telegram-test sampai "Terkirim",
+             lalu MULAI-WEB.bat.
+
 ------------------------------------------------------------------------
  SUMBER RESMI
 ------------------------------------------------------------------------
 - Source code + build otomatis resmi (GitHub Actions, exe MSVC asli
   Windows, bebas isu kompatibilitas compiler):
       https://github.com/gall54p-web/PERFR
-  Cara termudah: menu "Releases" -> unduh perfman-v0.5.0-windows-x64.zip
+  Cara termudah: menu "Releases" -> unduh perfman-v0.5.1-windows-x64.zip
   (tanpa perlu login GitHub).
   Alternatif: tab "Actions" -> run CI hijau -> unduh artifact
   "perfman-windows-x64" (perlu login GitHub) -> ekstrak -> perfman.exe.

@@ -1,4 +1,4 @@
-# PerfMan v0.5.0 — Paket Siap Coba (Windows 10/11 64-bit)
+# PerfMan v0.5.1 — Paket Siap Coba (Windows 10/11 64-bit)
 
 Satu file `perfman.exe` (~1-2 MB) untuk mengatasi lag saat membuka banyak
 aplikasi sekaligus + Excel berat di Windows 10 Pro, dipakai berjam-jam
@@ -16,6 +16,23 @@ ARSITEKTUR — tiga peran dalam satu exe:
   MULAI-WEB.bat: program jalan di latar belakang, pantau dari
   browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
   alamat dikirim ke Telegram.
+
+Perubahan v0.5.0 -> v0.5.1 (perbaikan komunikasi):
+- TELEGRAM: token/chat_id kini juga dibaca dari file
+  config_telegram.txt warisan program CekPC (salin file itu ke
+  sebelah perfman.exe atau ke %APPDATA%\perfman-rs - tidak perlu
+  mengetik ulang apa pun). Bagian [telegram] di perfman.toml tetap
+  yang utama; hanya bidang yang kosong yang diisi dari file lama.
+- TELEGRAM: kegagalan kirim kini DILAPORKAN dengan penyebab persis
+  (token salah "Unauthorized", "chat not found", timeout, DNS, ...)
+  ke layar / web.log - sebelumnya gagal diam-diam sehingga bot
+  terasa "tidak berkomunikasi" tanpa tahu sebabnya.
+- Pesan pertama saat program dinyalakan dikirim ulang hingga 3x
+  (jaringan baru bangun / lemot tidak menelan pesan).
+- TUNNEL: tenggang menunggu alamat 25 -> 40 detik; jalur cloudflared
+  yang dipakai dicatat; bila gagal, baris keluaran terakhir
+  cloudflared ditampilkan sebagai petunjuk penyebab.
+- web.log kini menampung juga keluaran error instance latar belakang.
 
 Perubahan v0.4.1 -> v0.5.0:
 - PEMBARUAN OTOMATIS DARI GITHUB: mode web mengecek repo
@@ -147,7 +164,7 @@ otomatis HANYA MEMANTAU (optimasi tidak dobel).
 Pengaturan lanjutan di perfman.toml: [web] port & pin, [telegram]
 token & chat_id.
 
-## PEMBARUAN OTOMATIS DARI GITHUB (v0.5.0)
+## PEMBARUAN OTOMATIS DARI GITHUB (v0.5.1)
 
 Selama mode web berjalan, program mengecek repo GitHub
 (gall54p-web/PERFR) 20 detik setelah dinyalakan lalu setiap 6 jam.
@@ -172,13 +189,17 @@ dinyalakan dan setiap kali alamat berubah:
 1. Di Telegram, cari bot @BotFather -> kirim /newbot -> token dikirim.
 2. Buka chat bot Anda, tekan START (wajib sekali agar bot boleh
    mengirim ke Anda).
-3. Cari chat_id Anda: di Command Prompt jalankan
-   `perfman.exe telegram-test` beberapa kali tidak membantu mencari
-   ID — gunakan bot @userinfobot: kirim pesan apa saja ke sana, ID
-   Anda terlihat di balasannya.
-4. Tulis token dan chat_id pada bagian [telegram] di perfman.toml
-   (%APPDATA%\perfman-rs\perfman.toml), simpan.
-5. Tes: `perfman.exe web --telegram-test` -> "Terkirim".
+3. Cari chat_id Anda: gunakan bot @userinfobot (kirim pesan apa saja
+   ke sana, ID Anda terlihat di balasannya).
+4. ISI TOKEN & CHAT_ID - dua cara sama-sama sah:
+   a. PINDAH DARI PROGRAM LAMA (CekPC): cukup salin file
+      config_telegram.txt dari folder program lama Anda ke folder
+      perfman.exe ini (atau ke %APPDATA%\perfman-rs). Token lama
+      langsung dipakai - tidak perlu mengetik apa pun.
+   b. Manual: tulis token dan chat_id pada bagian [telegram] di
+      perfman.toml (%APPDATA%\perfman-rs\perfman.toml), simpan.
+5. Tes: `perfman.exe web --telegram-test` -> "Terkirim". Bila gagal,
+   pesan errornya kini menyebut penyebab persisnya.
 6. MULAI-WEB.bat lagi -> alamat PC masuk ke Telegram.
 
 Keamanan: token adalah kunci bot Anda — jangan pernah mengunggahnya

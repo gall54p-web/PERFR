@@ -20,6 +20,9 @@ use std::time::{Duration, SystemTime};
 /// Umur maksimal salinan cloudflared milik kita sebelum disegarkan.
 const MAKS_UMUR_SECS: u64 = 120 * 86400;
 
+/// Tenggang menunggu tunnel siap (jaringan lambat diberi ruang).
+const TUNNEL_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// Thread watchdog tunnel: panggil `on_url(Some(url))` tiap alamat baru
 /// dan `on_url(None)` saat terputus, lalu buat ulang otomatis dengan
 /// jeda mundur (maks 10 menit).
@@ -57,14 +60,19 @@ where
 }
 
 /// Jalankan cloudflared untuk satu quick tunnel. Mengembalikan proses +
-/// alamat https. Tunggu maksimal 25 detik sampai koneksi terdaftar.
+/// alamat https. Tunggu maksimal TUNNEL_TIMEOUT detik sampai koneksi
+/// terdaftar (jaringan lambat diberi waktu cukup, v0.5.1: 25 -> 40 dtk).
 ///
 /// CATATAN PENTING: cloudflared menulis log - termasuk baris alamat
 /// https://xxxx.trycloudflare.com dan "Registered tunnel connection" -
 /// ke STDERR, bukan stdout. Program versi sebelumnya mempipe stdout
 /// saja sehingga alamat tidak pernah ketemu; itu diperbaiki di v0.5.0.
+/// Sejak v0.5.1 kegagalan juga DILAPORKAN: beberapa baris terakhir
+/// cloudflared ditampilkan supaya penyebabnya (mis. diblokir antivirus/
+/// jaringan) kelihatan di console / web.log.
 pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
     let exe = ensure_cloudflared(log)?;
+    log(&format!("[i] cloudflared dipakai: {}", exe.display()));
     let mut cmd = Command::new(exe);
     cmd.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")])
         .arg("--no-autoupdate")
@@ -82,9 +90,11 @@ pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
     let err = child.stderr.take()?;
     let url = Arc::new(Mutex::new(None::<String>));
     let siap = Arc::new(Mutex::new(false));
+    let ekor: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     {
         let url = url.clone();
         let siap = siap.clone();
+        let ekor = ekor.clone();
         std::thread::spawn(move || {
             let reader = BufReader::new(err);
             for line in reader.lines().map_while(Result::ok) {
@@ -93,18 +103,31 @@ pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
                         *url.lock().unwrap() = Some(u);
                     }
                 }
+                // simpan baris terakhir untuk diagnosis bila gagal
+                {
+                    let mut e = ekor.lock().unwrap();
+                    e.push(line.clone());
+                    let lebih = e.len().saturating_sub(6);
+                    if lebih > 0 {
+                        e.drain(0..lebih);
+                    }
+                }
                 let low = line.to_ascii_lowercase();
                 if low.contains("registered tunnel connection") {
                     *siap.lock().unwrap() = true;
-                    break;
+                    // PENTING: JANGAN berhenti membaca di sini. Keluar dari
+                    // loop akan menutup pipa stderr selagi cloudflared masih
+                    // menulis log -> cloudflared mati (SIGPIPE) -> tunnel
+                    // terputus beberapa detik setelah jalan. Terus kuras
+                    // stderr sampai prosesnya benar-benar keluar (EOF).
                 }
             }
-            // stream berhenti (proses mati): anggap selesai menunggu
+            // EOF: proses cloudflared keluar
             *siap.lock().unwrap() = true;
         });
     }
-    // tunggu maks 25 detik alamat muncul + terdaftar
-    let batas = std::time::Instant::now() + Duration::from_secs(25);
+    // tunggu maks TUNNEL_TIMEOUT detik alamat muncul + terdaftar
+    let batas = std::time::Instant::now() + TUNNEL_TIMEOUT;
     while std::time::Instant::now() < batas {
         if *siap.lock().unwrap() {
             break;
@@ -115,11 +138,30 @@ pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
     match url {
         Some(u) => Some((child, u)),
         None => {
-            log("[X] Tunnel gagal dibuat dalam 25 detik; akan dicoba lagi.");
+            log(&format!(
+                "[X] Tunnel gagal dibuat dalam {} detik; akan dicoba lagi.",
+                TUNNEL_TIMEOUT.as_secs()
+            ));
+            // tampilkan baris terakhir cloudflared supaya penyebabnya
+            // kelihatan (mis. ERR koneksi, diblokir firewall/AV)
+            for l in ekor.lock().unwrap().iter() {
+                log(&format!("    cloudflared: {}", potong(l, 110)));
+            }
             let _ = child.kill();
             let _ = child.wait();
             None
         }
+    }
+}
+
+/// Tampilkan awal + akhir baris panjang (satu baris rapi).
+fn potong(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        let awal: String = s.chars().take(n / 2).collect();
+        let akhir: String = s.chars().rev().take(n / 2).collect::<Vec<_>>().into_iter().rev().collect();
+        format!("{awal} ... {akhir}")
     }
 }
 

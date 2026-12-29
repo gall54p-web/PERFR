@@ -44,7 +44,7 @@ Daemon menulis ringkasannya ke `%APPDATA%\perfman-rs\daemon.state` setiap siklus
 
 1. Buka menu **Releases** repo ini (panel kanan), atau langsung:
    https://github.com/gall54p-web/PERFR/releases
-2. Unduh `perfman-v0.5.0-windows-x64.zip` — hasil build otomatis resmi
+2. Unduh `perfman-v0.5.1-windows-x64.zip` — hasil build otomatis resmi
    GitHub Actions di Windows asli — lalu ekstrak.
 3. Letakkan isinya di folder tetap, misal `C:\Tools\PerfMan\`.
 4. Verifikasi: `certutil -hashfile perfman.exe SHA256` dan cocokkan
@@ -153,10 +153,10 @@ Cara termudah: klik ganda **`MULAI-WEB.bat`** — program menyala di latar belak
 - **PIN**: `--pin 123456` (atau `pin` di `[web]` config) melindungi API dashboard.
 - **Telegram**: isi `[telegram]` di perfman.toml (token dari @BotFather + chat_id) — alamat dikirim saat program dinyalakan (pesan pertama SEGERA berisi alamat lokal; alamat internet menyusul begitu tunnel siap) dan setiap alamat berubah.
 - **Anti dobel**: bila daemon Task Scheduler sedang jalan, sesi web otomatis hanya memantau.
-- **Pembaruan otomatis (v0.5.0)**: mode web mengecek repo ini (`version.txt`) 20 detik setelah dinyalakan lalu tiap 6 jam; bila ada versi baru, ia mengunduh `perfman.exe` dari rilis resmi, menyimpan cadangan `perfman.exe.lama`, mengganti file, lalu menjalankan ulang dirinya sendiri — pemberitahuan masuk ke Telegram.
+- **Pembaruan otomatis (v0.5.1)**: mode web mengecek repo ini (`version.txt`) 20 detik setelah dinyalakan lalu tiap 6 jam; bila ada versi baru, ia mengunduh `perfman.exe` dari rilis resmi, menyimpan cadangan `perfman.exe.lama`, mengganti file, lalu menjalankan ulang dirinya sendiri — pemberitahuan masuk ke Telegram.
 - Di Linux/macOS dashboard ini juga berfungsi penuh (data dari /proc & hwmon) — berguna untuk uji/development.
 
-## Pembaruan otomatis (v0.5.0)
+## Pembaruan otomatis (v0.5.1)
 
 Berjalan di mode web (`MULAI-WEB.bat` / `perfman web`), persis seperti program CekPC pendahulunya:
 
