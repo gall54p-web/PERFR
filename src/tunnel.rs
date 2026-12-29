@@ -23,45 +23,107 @@ const MAKS_UMUR_SECS: u64 = 120 * 86400;
 /// Tenggang menunggu tunnel siap (jaringan lambat diberi ruang).
 const TUNNEL_TIMEOUT: Duration = Duration::from_secs(40);
 
+/// Strategi menjalankan cloudflared (v0.5.2).
+/// Tunnel yang "tidak mau tersambung sama sekali" biasanya karena
+/// jaringan memblokir salah satu jalur: protokol QUIC (UDP) diblokir,
+/// atau IPv6 jaringan rusak. Program kini MEMUTAR 4 cara koneksi dan
+/// otomatis memakai yang berhasil.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Strategi {
+    /// protokol otomatis (QUIC dulu) - default cloudflared
+    Auto,
+    /// paksa http2 - untuk jaringan yang memblokir UDP/QUIC
+    Http2,
+    /// http2 + edge hanya IPv4 - untuk jaringan IPv6-nya rusak
+    Http2V4,
+    /// hanya edge IPv4
+    V4,
+}
+
+impl Strategi {
+    pub fn semua() -> [Strategi; 4] {
+        [Strategi::Auto, Strategi::Http2, Strategi::Http2V4, Strategi::V4]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Strategi::Auto => "protokol otomatis",
+            Strategi::Http2 => "http2",
+            Strategi::Http2V4 => "http2 + IPv4",
+            Strategi::V4 => "IPv4",
+        }
+    }
+
+    fn tambah_arg(self, cmd: &mut Command) {
+        match self {
+            Strategi::Auto => {}
+            Strategi::Http2 => {
+                cmd.arg("--protocol").arg("http2");
+            }
+            Strategi::Http2V4 => {
+                cmd.arg("--protocol").arg("http2");
+                cmd.arg("--edge-ip-version").arg("4");
+            }
+            Strategi::V4 => {
+                cmd.arg("--edge-ip-version").arg("4");
+            }
+        }
+    }
+}
+
 /// Thread watchdog tunnel: panggil `on_url(Some(url))` tiap alamat baru
-/// dan `on_url(None)` saat terputus, lalu buat ulang otomatis dengan
-/// jeda mundur (maks 10 menit).
+/// dan `on_url(None)` saat terputus, lalu buat ulang otomatis.
 ///
-/// Tunnel PERTAMA dibuat segera tanpa jeda (di iterasi pertama) -
-/// sebelumnya ia menunda 10 detik sebelum percobaan pertama.
+/// v0.5.2: tiap percobaan gagal memakai CARA KONEKSI BERBEDA (rotasi
+/// 4 strategi: otomatis -> http2 -> http2+IPv4 -> IPv4); cara yang
+/// berhasil diingat untuk pemakaian berikutnya. Jeda mundur maksimal
+/// 2 menit (dulu 10 menit - terlalu lama menunggu).
 pub fn watch<F>(port: u16, on_url: F, log: fn(&str))
 where
     F: Fn(Option<String>) + Send + 'static,
 {
-    let mut jeda = 10u64;
+    let mut jeda = 5u64;
     let mut child: Option<Child> = None;
+    let strategi = Strategi::semua();
+    let mut idx = 0usize; // percobaan ke-n (untuk rotasi)
+    let mut menang: Option<Strategi> = None;
     loop {
         if let Some(c) = child.as_mut() {
             // shortcut: prosesnya berhenti -> alamat mati, buat ulang
             let _ = c.wait();
             on_url(None);
             log("[!] Tunnel terputus, membuat ulang...");
-            jeda = 10;
+            jeda = 5;
+            menang = None; // mulai rotasi lagi dari awal
         }
-        match start(port, log) {
+        let s = menang.unwrap_or(strategi[idx % strategi.len()]);
+        match start(port, s, log) {
             Some((c, url)) => {
                 on_url(Some(url.clone()));
                 log(&format!("[ok] Alamat internet: {url}"));
-                jeda = 10;
+                jeda = 5;
+                menang = Some(s);
                 child = Some(c);
             }
             None => {
                 child = None;
-                jeda = (jeda * 2).min(600);
+                menang = None;
+                idx += 1;
+                let berikut = strategi[idx % strategi.len()];
+                log(&format!(
+                    "[i] Cara koneksi berikutnya: {}",
+                    berikut.label()
+                ));
+                jeda = (jeda.max(5) * 2).min(120);
             }
         }
         std::thread::sleep(Duration::from_secs(jeda));
     }
 }
 
-/// Jalankan cloudflared untuk satu quick tunnel. Mengembalikan proses +
-/// alamat https. Tunggu maksimal TUNNEL_TIMEOUT detik sampai koneksi
-/// terdaftar (jaringan lambat diberi waktu cukup, v0.5.1: 25 -> 40 dtk).
+/// Jalankan cloudflared untuk satu quick tunnel dengan `strategi`
+/// tertentu. Mengembalikan proses + alamat https; tunggu maksimal
+/// TUNNEL_TIMEOUT detik sampai alamat muncul / koneksi terdaftar.
 ///
 /// CATATAN PENTING: cloudflared menulis log - termasuk baris alamat
 /// https://xxxx.trycloudflare.com dan "Registered tunnel connection" -
@@ -70,15 +132,18 @@ where
 /// Sejak v0.5.1 kegagalan juga DILAPORKAN: beberapa baris terakhir
 /// cloudflared ditampilkan supaya penyebabnya (mis. diblokir antivirus/
 /// jaringan) kelihatan di console / web.log.
-pub fn start(port: u16, log: fn(&str)) -> Option<(Child, String)> {
+pub fn start(port: u16, strategi: Strategi, log: fn(&str)) -> Option<(Child, String)> {
     let exe = ensure_cloudflared(log)?;
-    log(&format!("[i] cloudflared dipakai: {}", exe.display()));
+    log(&format!(
+        "[i] cloudflared dipakai: {} (cara: {})",
+        exe.display(),
+        strategi.label()
+    ));
     let mut cmd = Command::new(exe);
     cmd.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")])
-        .arg("--no-autoupdate")
-        .arg("--protocol")
-        .arg("http2")
-        .stdout(Stdio::null())
+        .arg("--no-autoupdate");
+    strategi.tambah_arg(&mut cmd);
+    cmd.stdout(Stdio::null())
         .stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -357,5 +422,29 @@ mod tests {
         let line2 = "2026-12-29T00:00:00Z INF +-----------------------------------------------------------------------------------------------+";
         assert_eq!(cari_url(line2), None);
         assert_eq!(cari_url("biasa saja"), None);
+    }
+
+    #[test]
+    fn strategi_rotasi_melingkar() {
+        let s = Strategi::semua();
+        assert_eq!(s.len(), 4);
+        // rotasi index 0..7 harus melingkar dengan benar
+        let urutan: Vec<&str> = (0..8).map(|i| s[i % 4].label()).collect();
+        assert_eq!(
+            urutan,
+            vec!["protokol otomatis", "http2", "http2 + IPv4", "IPv4",
+                 "protokol otomatis", "http2", "http2 + IPv4", "IPv4"]
+        );
+    }
+
+    /// Verifikasi argumen cloudflared per strategi lewat format debug
+    /// command (Command tidak bisa dibaca - uji lewat label unik).
+    #[test]
+    fn strategi_label_unik() {
+        let semua = Strategi::semua();
+        let mut label: Vec<&str> = semua.iter().map(|s| s.label()).collect();
+        label.sort();
+        label.dedup();
+        assert_eq!(label.len(), 4, "semua label harus unik");
     }
 }

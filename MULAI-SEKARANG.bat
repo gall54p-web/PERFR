@@ -1,15 +1,15 @@
 @echo off
 REM =================================================================
-REM PerfMan v0.5.1 - launcher menu (klik ganda file ini).
+REM PerfMan v0.5.2 - launcher menu (klik ganda file ini).
 REM Peran exe: MONITOR. Optimasi dikerjakan DAEMON latar belakang
 REM yang dipasang sekali lewat menu [5] di bawah (butuh Administrator).
 REM =================================================================
 setlocal
 cd /d "%~dp0"
-title PerfMan v0.5.1
+title PerfMan v0.5.2
 
 echo ============================================================
-echo   PerfMan v0.5.1 - Manajer Performa Windows
+echo   PerfMan v0.5.2 - Manajer Performa Windows
 echo   Folder: %~dp0
 echo ============================================================
 echo.

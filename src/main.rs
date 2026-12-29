@@ -138,6 +138,10 @@ enum Cmd {
         /// Kirim pesan percobaan ke Telegram lalu keluar
         #[arg(long)]
         telegram_test: bool,
+        /// DIAGNOSA koneksi internet/tunnel: periksa cloudflared + internet
+        /// lalu coba 4 cara koneksi tunnel (hasilnya tercetak di layar)
+        #[arg(long)]
+        diagnosa: bool,
         /// tersembunyi: penanda instance hasil mulai-ulang otomatis
         /// pembaruan (sabar menunggu port dilepas instance lama)
         #[arg(long, hide = true)]
@@ -214,6 +218,7 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
             background,
             stop,
             telegram_test,
+            diagnosa,
             menunggu_restart,
         }) => {
             let port_final = port.unwrap_or(cfg.web.port);
@@ -228,6 +233,7 @@ fn dispatch(cli: Cli, from_explorer: bool) -> Result<()> {
                     stop,
                     telegram_test,
                     menunggu_restart,
+                    diagnosa,
                     config_path: cli.config.clone(),
                 },
             )

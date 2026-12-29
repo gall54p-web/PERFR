@@ -17,6 +17,19 @@ ARSITEKTUR — tiga peran dalam satu exe:
   browser HP (Wi-Fi lokal atau dari mana saja via Cloudflare),
   alamat dikirim ke Telegram.
 
+Perubahan v0.5.1 -> v0.5.2 (perbaikan tunnel):
+- TUNNEL ROTASI 4 CARA KONEKSI: kalau cloudflare "tidak mau
+  tersambung sama sekali", biasanya jaringan memblokir salah satu
+  jalur (UDP/QUIC diblokir, atau IPv6 rusak). Program kini mencoba
+  4 cara berbeda secara bergiliran dan otomatis memakai cara yang
+  berhasil: protokol otomatis -> http2 -> http2+IPv4 -> IPv4.
+- Jeda coba-ulang tunnel maksimum 10 menit -> 2 menit.
+- BARU: perfman.exe web --diagnosa - memeriksa cloudflared,
+  internet, lalu mencoba 4 cara koneksi tunnel dan mencetak
+  hasil + kesimpulan yang mudah dibaca/dikirim.
+- MULAI-WEB.bat kini menampilkan catatan terakhir web.log saat
+  alamat internet belum siap (penyebab kelihatan langsung).
+
 Perubahan v0.5.0 -> v0.5.1 (perbaikan komunikasi):
 - TELEGRAM: token/chat_id kini juga dibaca dari file
   config_telegram.txt warisan program CekPC (salin file itu ke
@@ -156,6 +169,9 @@ perfman.exe web --internet              -> + alamat trycloudflare.com
                                          cloudflared diunduh otomatis)
 perfman.exe web --pin 123456            -> lindungi dashboard dengan PIN
 perfman.exe web --no-optimize           -> hanya memantau, tanpa optimasi
+perfman.exe web --diagnosa              -> PERIKSA koneksi internet/tunnel:
+                                         hasil tercetak + kesimpulan
+                                         (jalankan ini bila tunnel gagal)
 ```
 
 Bila daemon Task Scheduler sudah terpasang dan sedang jalan, sesi web

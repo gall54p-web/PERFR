@@ -86,6 +86,13 @@ jobs:
           body: |
             Build otomatis resmi oleh GitHub Actions (windows-latest, MSVC).
 
+            Baru di v0.5.2: TUNNEL ROTASI 4 CARA KONEKSI (otomatis ->
+            http2 -> http2+IPv4 -> IPv4 - untuk jaringan yang memblokir
+            UDP/QUIC atau IPv6-nya rusak) + perintah diagnosa:
+            perfman.exe web --diagnosa. v0.5.1: token Telegram dari
+            config_telegram.txt lama; kegagalan dilaporkan dengan
+            penyebab persis; perbaikan tunnel terputus terus (SIGPIPE).
+
             Baru di v0.5.0: PEMBARUAN OTOMATIS DARI GITHUB (mode web
             mengecek repo tiap 6 jam, unduh exe dari rilis resmi,
             simpan cadangan .lama, lalu menjalankan ulang dirinya)

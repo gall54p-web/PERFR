@@ -1,6 +1,6 @@
 @echo off
 REM =================================================================
-REM PerfMan v0.5.1 - MULAI dashboard web dari HP (klik ganda ini).
+REM PerfMan v0.5.2 - MULAI dashboard web dari HP (klik ganda ini).
 REM Menjalankan: optimasi + dashboard web di latar belakang TANPA
 REM jendela. Alamat tampil di layar + alamat_ip.txt + Telegram.
 REM =================================================================

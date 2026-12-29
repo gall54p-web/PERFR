@@ -87,6 +87,7 @@ pub struct OpsiWeb {
     pub stop: bool,
     pub telegram_test: bool,
     pub menunggu_restart: bool,
+    pub diagnosa: bool,
     pub config_path: Option<PathBuf>,
 }
 
@@ -107,6 +108,9 @@ pub fn run(mut cfg: Config, o: OpsiWeb) -> Result<()> {
     }
     if o.telegram_test {
         return telegram_test(cfg);
+    }
+    if o.diagnosa {
+        return diagnosa(cfg);
     }
     if o.background {
         return start_background(cfg, &o);
@@ -625,6 +629,111 @@ fn telegram_test(cfg: Config) -> Result<()> {
 }
 
 // ------------------------------------------------------------------
+// --diagnosa: periksa cloudflared + internet + coba tiap cara koneksi
+// ------------------------------------------------------------------
+
+/// `perfman web --diagnosa` - alat diagnosis koneksi internet/tunnel
+/// (v0.5.2). Keluarnya dirancang untuk DIBACA: bila tunnel tetap gagal,
+/// salin hasil ini ke pengembang/pembuat program supaya penyebabnya
+/// ketahuan tanpa menebak-nebak.
+fn diagnosa(cfg: Config) -> Result<()> {
+    println!();
+    println!("  PerfMan web v{} - DIAGNOSA KONEKSI INTERNET", env!("CARGO_PKG_VERSION"));
+    println!("  (berjalan sekitar 1-3 menit; tidak mengubah apa pun)");
+    println!();
+    let mut semua_ok = true;
+
+    // ---- 1. cloudflared ------------------------------------------------
+    println!("[1] cloudflared (pembuat tunnel Cloudflare)");
+    let exe = crate::tunnel::ensure_cloudflared(|s| println!("    {s}"));
+    if let Some(p) = exe.as_ref() {
+        println!("    ditemukan : {}", p.display());
+        if let Ok(out) = std::process::Command::new(p).arg("--version").output() {
+            let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !v.is_empty() {
+                println!("    versi     : {v}");
+            }
+        }
+    } else {
+        semua_ok = false;
+        println!("    [X] TIDAK ADA / gagal diunduh.");
+        println!("        Cek: internet aktif? antivirus memblokir unduhan?");
+    }
+
+    // ---- 2. internet --------------------------------------------------
+    println!();
+    println!("[2] koneksi internet (ke Cloudflare)");
+    match ureq::get("https://www.cloudflare.com/cdn-cgi/trace")
+        .timeout(Duration::from_secs(15))
+        .call()
+    {
+        Ok(r) => {
+            let mut s = String::new();
+            use std::io::Read;
+            let _ = r.into_reader().take(800).read_to_string(&mut s);
+            let ip = s.lines().find(|l| l.starts_with("ip="));
+            let loc = s.lines().find(|l| l.starts_with("loc="));
+            println!("    OK - {} {}", ip.unwrap_or(""), loc.unwrap_or(""));
+        }
+        Err(e) => {
+            semua_ok = false;
+            println!("    [X] GAGAL: {e}");
+            println!("        PC tidak dapat mencapai www.cloudflare.com - cek koneksi/proxy.");
+        }
+    }
+
+    // ---- 3. Telegram --------------------------------------------------
+    println!();
+    println!("[3] pengaturan Telegram");
+    if cfg.telegram.is_on() {
+        println!("    terisi (chat {}) - tes kirim: perfman web --telegram-test", cfg.telegram.chat_id);
+    } else {
+        println!("    belum terisi (opsional - lihat CARA-PAKAI.txt bagian Telegram)");
+    }
+
+    // ---- 4. coba tiap cara koneksi tunnel -----------------------------
+    if let Some(_) = exe {
+        println!();
+        println!("[4] coba membuat tunnel, 4 cara berbeda:");
+        for s in crate::tunnel::Strategi::semua() {
+            println!();
+            println!("    cara: {} ...", s.label());
+            match crate::tunnel::start(o_port_diagnosa(), s, |l| println!("      {l}")) {
+                Some((mut child, url)) => {
+                    println!("      [BERHASIL] {url}");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    println!();
+                    println!("  == KESIMPULAN: koneksi Cloudflare BISA dibuat lewat cara \"{}\".", s.label());
+                    println!("     Program memakai cara ini otomatis (v0.5.2 merotasi caranya).");
+                    println!("     Jalankan MULAI-WEB.bat lagi - alamat internet akan muncul.");
+                    return Ok(());
+                }
+                None => {
+                    semua_ok = false;
+                }
+            }
+        }
+        println!();
+        println!("  == KESIMPULAN: SEMUA cara gagal membuat tunnel. ==");
+        println!("     Kemungkinan: jaringan/antivirus/firewall memblokir Cloudflare,");
+        println!("     atau internet melalui proxy kantor. Solusi: pakai alamat");
+        println!("     Wi-Fi lokal (http://IP-PC:port) dari HP, atau ganti jaringan.");
+        println!("     Salin hasil diagnosa ini bila ingin minta bantuan lebih lanjut.");
+    }
+
+    let _ = semua_ok;
+    println!();
+    Ok(())
+}
+
+/// Port dummy untuk diagnosa tunnel (backend tidak perlu berjalan;
+/// tunnel tetap tercipta untuk menguji konektivitasnya).
+fn o_port_diagnosa() -> u16 {
+    8123
+}
+
+// ------------------------------------------------------------------
 // background: --background / --latar / --stop
 // ------------------------------------------------------------------
 
@@ -748,6 +857,19 @@ fn start_background(cfg: Config, o: &OpsiWeb) -> Result<()> {
     if o.internet && !isi.contains("trycloudflare.com") {
         println!("[!] Alamat internet belum siap; tunnel terus dicoba di latar");
         println!("    belakang. Alamat akan muncul di alamat_ip.txt / notifikasi Telegram.");
+        println!();
+        println!("  Catatan terakhir dari web.log (penyebab bisa kelihatan di sini):");
+        if let Some(l) = &log {
+            if let Ok(t) = std::fs::read_to_string(l) {
+                let baris: Vec<&str> = t.lines().collect();
+                let mulai = baris.len().saturating_sub(15);
+                for b in &baris[mulai..] {
+                    println!("    {}", b);
+                }
+            }
+        }
+        println!();
+        println!("  Masih gagal terus? Jalankan:  perfman.exe web --diagnosa");
     }
     println!();
     println!("  Hentikan: perfman web --stop  (atau klik dua kali STOP-WEB.bat)");
@@ -1264,6 +1386,7 @@ mod tests {
             stop: false,
             telegram_test: false,
             menunggu_restart: false,
+            diagnosa: false,
             config_path: None,
         };
         let a = argumen_anak(&o);
